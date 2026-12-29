@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#16324f" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='4' y='4' width='40' height='40' rx='12' fill='%231e5f8a'/%3E%3Cpath d='M14 17h20M14 24h20M14 31h12' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='33' cy='31' r='6' fill='%23f7b731'/%3E%3C/svg%3E" />
+  <title>ระบบรายรับรายจ่าย • ค่าใช้จ่ายและทะเบียนครุภัณฑ์</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- หน้าเข้าสู่ระบบด้วย PIN -->
+  <div id="loginScreen" class="login-screen">
+    <div class="login-card">
+      <div class="login-logo" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="48" height="48"><rect x="4" y="4" width="40" height="40" rx="12" fill="#1e5f8a"/><path d="M14 17h20M14 24h20M14 31h12" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="33" cy="31" r="6" fill="#f7b731"/><path d="M31 31l1.6 1.6 2.8-3" stroke="#16324f" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <h1>ระบบรายรับรายจ่าย</h1>
+      <p class="login-sub">บันทึกค่าใช้จ่ายและทะเบียนครุภัณฑ์ EMC</p>
+      <form id="loginForm" autocomplete="off">
+        <label for="pinInput">PIN เข้าใช้งาน</label>
+        <input id="pinInput" type="password" inputmode="numeric" maxlength="12" placeholder="กรอก PIN" required />
+        <p id="loginError" class="login-error hidden"></p>
+        <button type="submit" id="loginBtn" class="btn btn-primary btn-block">เข้าใช้งาน</button>
+      </form>
+      <p class="login-hint">PIN ดูได้จากแท็บ <strong>ตั้งค่า</strong> ใน Google Sheet ฐานข้อมูล</p>
+      <p class="login-foot">ข้อมูลเก็บใน Google Sheet ใหม่ • รูปเก็บใน Google Drive • ไม่แก้ไฟล์ต้นฉบับ</p>
+    </div>
+  </div>
+
+  <!-- ตัวแอปหลัก -->
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="40" height="40"><rect x="4" y="4" width="40" height="40" rx="12" fill="#ffffff" fill-opacity=".14"/><path d="M14 17h20M14 24h20M14 31h12" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="33" cy="31" r="6" fill="#f7b731"/><path d="M31 31l1.6 1.6 2.8-3" stroke="#16324f" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div>
+          <div class="brand-title">ระบบรายรับรายจ่าย</div>
+          <div class="brand-sub">ค่าใช้จ่าย • ทะเบียนครุภัณฑ์ EMC</div>
+        </div>
+      </div>
+      <nav class="mainnav" aria-label="เมนูหลัก">
+        <button class="nav-btn active" data-page="dashboard"><span class="nav-ico">▦</span>ภาพรวม</button>
+        <button class="nav-btn" data-page="expense"><span class="nav-ico">＋</span>บันทึกค่าใช้จ่าย</button>
+        <button class="nav-btn" data-page="expenses"><span class="nav-ico">☰</span>รายการค่าใช้จ่าย</button>
+        <button class="nav-btn" data-page="assets"><span class="nav-ico">◆</span>ทะเบียนครุภัณฑ์</button>
+      </nav>
+      <div class="top-actions">
+        <a id="sheetLink" class="ghost-link" href="#" target="_blank" rel="noopener">Google Sheet ↗</a>
+        <span id="recorderChip" class="recorder-chip" title="ผู้บันทึก">ผู้ใช้งาน</span>
+        <button id="logoutBtn" class="icon-btn" title="ออกจากระบบ" aria-label="ออกจากระบบ">⏻</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- หน้าภาพรวม -->
+      <section id="page-dashboard" class="page active">
+        <div class="hero-card">
+          <div class="hero-top">
+            <div>
+              <div class="hero-eyebrow">ภาพรวมการใช้งาน</div>
+              <div class="hero-title">ยอดจ่ายจริง</div>
+              <div class="hero-amount" id="heroAmount">0.00 <span>บาท</span></div>
+              <div class="hero-sub" id="heroSub">—</div>
+            </div>
+            <button class="btn btn-gold" data-goto="expense">＋ บันทึกค่าใช้จ่าย</button>
+          </div>
+          <div class="year-tabs" id="dashYearTabs"></div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-icon blue">฿</div>
+            <div><div class="stat-label">ยอดจ่ายจริงรวมทั้งหมด</div><div class="stat-value" id="statTotal">0.00</div><div class="stat-note" id="statTotalNote">บาท</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon teal">☰</div>
+            <div><div class="stat-label">รายการค่าใช้จ่าย</div><div class="stat-value" id="statExpCount">0</div><div class="stat-note">รายการ</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon amber">◆</div>
+            <div><div class="stat-label">ครุภัณฑ์ในทะเบียน</div><div class="stat-value" id="statAssetCount">0</div><div class="stat-note" id="statAssetNote">รายการ</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon violet">⏳</div>
+            <div><div class="stat-label">รอออกเลข EMC</div><div class="stat-value" id="statPending">0</div><div class="stat-note">รายการ</div></div>
+          </div>
+        </div>
+
+        <div class="dash-grid">
+          <div class="card">
+            <div class="card-head"><h2>รายจ่ายตามปี (พ.ศ.)</h2><span class="pill-soft">จากยอดจ่ายจริง</span></div>
+            <div id="yearChart" class="year-chart"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>สัดส่วนตามหมวดหมู่</h2><span class="pill-soft">ทั้งหมด</span></div>
+            <div class="donut-wrap">
+              <div id="catDonut" class="donut"></div>
+              <div id="catLegend" class="donut-legend"></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>รายจ่ายตามแผนงาน</h2><span class="pill-soft">สูงสุด 6 อันดับ</span></div>
+            <div id="planBars" class="bar-list"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>สถานะครุภัณฑ์</h2><span class="pill-soft">270 รายการ</span></div>
+            <div id="assetStatusBar" class="stacked-bar"></div>
+            <div id="assetStatusList" class="status-grid"></div>
+          </div>
+        </div>
+
+        <div class="card recent-card">
+          <div class="card-head">
+            <h2>รายการล่าสุด</h2>
+            <button class="btn btn-ghost btn-sm" data-goto="expenses">ดูทั้งหมด →</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>วันที่จ่าย</th><th>รายการ</th><th>หมวดหมู่ / แผนงาน</th><th class="ta-right">ยอดจ่ายจริง</th><th>EMC</th></tr></thead>
+              <tbody id="recentBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- หน้าบันทึกค่าใช้จ่าย -->
+      <section id="page-expense" class="page">
+        <div class="page-head">
+          <div><h2>บันทึกค่าใช้จ่าย</h2><p>กรอกเฉพาะยอดที่จ่ายจริง ระบบจะคำนวณสรุปให้อัตโนมัติ</p></div>
+        </div>
+
+        <div class="form-layout">
+          <form id="expenseForm" class="card form-card" novalidate>
+            <div id="expSuccess" class="success-panel hidden"></div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="fDate">วันที่จ่าย <span class="req">*</span></label>
+                <input id="fDate" type="date" required />
+              </div>
+              <div class="field">
+                <label for="fRecorder">ผู้บันทึก <span class="req">*</span></label>
+                <input id="fRecorder" type="text" placeholder="ชื่อผู้บันทึก" maxlength="100" required />
+              </div>
+              <div class="field span-2">
+                <label for="fItem">รายการ <span class="req">*</span></label>
+                <input id="fItem" type="text" placeholder="เช่น หมึก Canon G2010, ค่าซ่อมเครื่องเสียง" maxlength="300" required />
+              </div>
+              <div class="field">
+                <label for="fCategory">หมวดหมู่ <span class="req">*</span></label>
+                <select id="fCategory" required></select>
+              </div>
+              <div class="field">
+                <label for="fPlan">แผนงาน <span class="req">*</span></label>
+                <select id="fPlan" required></select>
+              </div>
+              <div class="field">
+                <label for="fQty">จำนวน (ชิ้น) <span class="req">*</span></label>
+                <input id="fQty" type="number" min="1" max="500" step="1" value="1" inputmode="numeric" required />
+              </div>
+              <div class="field">
+                <label for="fAmount">ยอดจ่ายจริง (บาท) <span class="req">*</span></label>
+                <input id="fAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required />
+              </div>
+              <div class="field">
+                <label for="fPayer">ผู้รับผิดชอบ / ผู้จ่าย</label>
+                <input id="fPayer" type="text" placeholder="ไม่บังคับ" maxlength="150" />
+              </div>
+              <div class="field">
+                <label for="fReceipt">เลขที่ใบเสร็จ / สลิป</label>
+                <input id="fReceipt" type="text" placeholder="ไม่บังคับ" maxlength="100" />
+              </div>
+              <div class="field span-2">
+                <label for="fNote">หมายเหตุ</label>
+                <textarea id="fNote" rows="2" placeholder="รายละเอียดเพิ่มเติม (ไม่บังคับ)" maxlength="1000"></textarea>
+              </div>
+            </div>
+
+            <div class="emc-box" id="emcBox">
+              <label class="check-row" for="fNeedEmc">
+                <input type="checkbox" id="fNeedEmc" />
+                <span class="check-ui"></span>
+                <span>
+                  <strong>ต้องมีเลข EMC</strong>
+                  <small>ติ๊กเมื่อวัสดุหรือครุภัณฑ์รายการนี้ต้องขึ้นทะเบียนรายชิ้น</small>
+                </span>
+              </label>
+              <div id="emcOptions" class="emc-options hidden">
+                <label class="radio-card">
+                  <input type="radio" name="emcMode" value="now" checked />
+                  <span><strong>ออกเลขทันที</strong><small>1 เลขต่อ 1 ชิ้น เมื่อกดบันทึก</small></span>
+                </label>
+                <label class="radio-card">
+                  <input type="radio" name="emcMode" value="pending" />
+                  <span><strong>รอออกเลข</strong><small>บันทึกค่าใช้จ่ายก่อน แล้วค่อยออกเลขภายหลัง</small></span>
+                </label>
+                <div id="emcPreview" class="emc-preview"></div>
+              </div>
+            </div>
+
+            <div class="field upload-field">
+              <label for="fSlip">แนบสลิป / ใบเสร็จ (ไม่บังคับ)</label>
+              <div class="upload-box" id="slipUploadBox">
+                <input id="fSlip" type="file" accept="image/*" />
+                <div class="upload-inner">
+                  <span class="upload-icon">⇧</span>
+                  <span id="slipFileLabel">เลือกรูปหรือลากไฟล์มาวาง</span>
+                </div>
+                <img id="slipPreview" class="upload-preview hidden" alt="ตัวอย่างสลิป" />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" id="saveExpenseBtn" class="btn btn-primary btn-lg">บันทึกค่าใช้จ่าย</button>
+              <button type="button" id="resetExpenseBtn" class="btn btn-ghost">ล้างฟอร์ม</button>
+            </div>
+          </form>
+
+          <aside class="form-side">
+            <div class="card side-card">
+              <h3>กติกาเลข EMC</h3>
+              <ul class="rule-list">
+                <li><span>ไม่ติ๊ก</span> ไม่มีเลข EMC และไม่สร้างทะเบียนครุภัณฑ์</li>
+                <li><span>ติ๊ก + ออกทันที</span> ได้ 1 เลขต่อ 1 ชิ้น ผูกกับรายการนี้</li>
+                <li><span>ติ๊ก + รอออกเลข</span> บันทึกค่าใช้จ่ายได้เลย ค่อยออกเลขจากหน้ารายการ</li>
+                <li><span>เลขไม่ซ้ำ</span> เริ่มต่อจาก EMC-N00300 และไม่นำเลขเดิมกลับมาใช้</li>
+              </ul>
+            </div>
+            <div class="card side-card">
+              <h3>ตัวอย่าง</h3>
+              <p class="example-text">ซื้อคอมพิวเตอร์ 5 เครื่อง ติ๊กต้องมีเลข EMC แล้วเลือกออกเลขทันที ระบบจะออกเลขให้ 5 เลขต่อเนื่อง และสร้างทะเบียนครุภัณฑ์ 5 รายการ</p>
+              <div class="example-chips"><span>EMC-N00301</span><span>EMC-N00302</span><span>…</span><span>EMC-N00305</span></div>
+            </div>
+            <div class="card side-card">
+              <h3>รูปภาพเก็บที่ไหน</h3>
+              <p class="example-text">สลิปจะถูกอัปโหลดขึ้น Google Drive ในโฟลเดอร์ <code>รูปภาพ/สลิปค่าใช้จ่าย/ปี พ.ศ.</code> และมีลิงก์เก็บไว้ใน Google Sheet</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- หน้ารายการค่าใช้จ่าย -->
+      <section id="page-expenses" class="page">
+        <div class="page-head">
+          <div><h2>รายการค่าใช้จ่าย</h2><p id="expListSub">—</p></div>
+          <button class="btn btn-white" id="refreshExpensesBtn">↻ โหลด / รีเฟรช</button>
+        </div>
+        <div class="card filter-card">
+          <div class="filter-grid">
+            <div class="search-box"><span>⌕</span><input id="expSearch" type="search" placeholder="ค้นหารายการ หมายเหตุ เลข EMC..." /></div>
+            <select id="expYearFilter" aria-label="กรองปีที่จ่าย"></select>
+            <select id="expCategoryFilter" aria-label="กรองหมวดหมู่"></select>
+            <select id="expPlanFilter" aria-label="กรองแผนงาน"></select>
+            <select id="expEmcFilter" aria-label="กรองสถานะ EMC">
+              <option value="">สถานะ EMC ทั้งหมด</option>
+              <option value="มีเลขแล้ว">มีเลขแล้ว</option>
+              <option value="รอออกเลข">รอออกเลข</option>
+              <option value="ไม่ต้องมี">ไม่ต้องมี</option>
+              <option value="ไม่ระบุ">ไม่ระบุ (ข้อมูลเดิม)</option>
+            </select>
+            <button id="clearExpFilters" class="btn btn-ghost btn-sm">ล้างตัวกรอง</button>
+          </div>
+        </div>
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr>
+                <th>วันที่จ่าย</th><th>รายการ</th><th>หมวดหมู่</th><th>แผนงาน</th>
+                <th class="ta-center">จำนวน</th><th class="ta-right">ยอดจ่ายจริง</th><th>EMC</th><th>เอกสาร</th><th></th>
+              </tr></thead>
+              <tbody id="expenseBody"></tbody>
+            </table>
+          </div>
+          <div id="expenseEmpty" class="empty hidden">ไม่พบรายการที่ตรงกับตัวกรอง</div>
+          <div class="load-more-wrap"><button id="expLoadMore" class="btn btn-ghost hidden">แสดงเพิ่มเติม</button></div>
+        </div>
+      </section>
+
+      <!-- หน้าทะเบียนครุภัณฑ์ -->
+      <section id="page-assets" class="page">
+        <div class="page-head">
+          <div><h2>ทะเบียนครุภัณฑ์</h2><p id="assetListSub">—</p></div>
+          <button class="btn btn-white" id="refreshAssetsBtn">↻ โหลด / รีเฟรช</button>
+        </div>
+        <div class="status-chips" id="assetStatusChips"></div>
+        <div class="card filter-card">
+          <div class="filter-grid asset-filter-grid">
+            <div class="search-box"><span>⌕</span><input id="assetSearch" type="search" placeholder="ค้นหาเลข EMC ชื่ออุปกรณ์ ส่วนงาน สถานที่ ผู้รับผิดชอบ..." /></div>
+            <select id="assetStatusFilter" aria-label="กรองสถานะ"></select>
+            <select id="assetDeptFilter" aria-label="กรองส่วนงาน"></select>
+            <button id="clearAssetFilters" class="btn btn-ghost btn-sm">ล้างตัวกรอง</button>
+          </div>
+        </div>
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr>
+                <th>เลขทะเบียน</th><th>อุปกรณ์ / รุ่น</th><th>ส่วนงาน</th><th>สถานที่</th><th>ผู้รับผิดชอบ</th><th>สถานะ</th><th></th>
+              </tr></thead>
+              <tbody id="assetBody"></tbody>
+            </table>
+          </div>
+          <div id="assetEmpty" class="empty hidden">ไม่พบครุภัณฑ์ที่ตรงกับตัวกรอง</div>
+          <div class="load-more-wrap"><button id="assetLoadMore" class="btn btn-ghost hidden">แสดงเพิ่มเติม</button></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      ข้อมูลเก็บใน Google Sheet ใหม่ • รูปภาพเก็บใน Google Drive • ไฟล์ต้นฉบับเดิมไม่ถูกแก้ไข
+    </footer>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="siteModalRoot"></div>
+  <div id="toastWrap" class="toast-wrap" aria-live="polite"></div>
+  <div id="loadingOverlay" class="loading-overlay hidden"><div class="spinner"></div><span id="loadingText">กำลังโหลด...</span></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
