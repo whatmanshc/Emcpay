@@ -619,6 +619,7 @@ code { background: #eef3f9; padding: 1px 6px; border-radius: 5px; font-size: 13p
 .tv-bstat b { color: var(--navy); }
 .tv-filter-grid { grid-template-columns: 2.2fr repeat(4, minmax(120px, 1fr)) auto; }
 .tv-list-sub { margin: -4px 2px 10px; }
+.tv-table { min-width: 780px; }
 .tv-code-tag { font-size: 12px; }
 .tv-modal { width: min(880px, 100%); }
 .tv-modal .timeline { max-height: 320px; }
