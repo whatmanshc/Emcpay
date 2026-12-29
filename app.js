@@ -564,8 +564,8 @@
 
     var photos = splitLinks(a.photoUrl);
     var photoHtml = photos.length ? photos.map(function (u, i) {
-      return '<a class="doc-link" href="' + esc(u) + '" target="_blank" rel="noopener">รูปที่ ' + (i + 1) + ' ↗</a>';
-    }).join('') : '<span class="cell-muted">ยังไม่มีรูปครุภัณฑ์</span>';
+      return '<a class="doc-link" href="' + esc(u) + '" target="_blank" rel="noopener">ไฟล์แนบ ' + (i + 1) + ' ↗</a>';
+    }).join('') : '<span class="cell-muted">ยังไม่มีรูปหรือเอกสารแนบ</span>';
 
     var hist = state.history.filter(function (h) { return h.emc === emc; }).slice().reverse();
     var histHtml = hist.length ? hist.map(function (h) {
@@ -589,7 +589,7 @@
     var html =
       '<div class="modal-overlay" data-modal-overlay>' +
       '<div class="modal" role="dialog" aria-modal="true" aria-label="รายละเอียดครุภัณฑ์ ' + esc(emc) + '">' +
-      '<div class="modal-head"><div><div style="margin-bottom:6px">' + statusBadge(a.status) + '</div><h3>' + esc(a.emc) + ' • ' + esc(a.name) + '</h3><p class="modal-sub">ทะเบียนครุภัณฑ์' + (a.expenseRef ? ' • ได้จากรายการ ' + esc(a.expenseRef) : ' • นำเข้าจากทะเบียนเดิม') + '</p></div>' +
+      '<div class="modal-head"><div><div style="margin-bottom:6px">' + statusBadge(a.status) + '</div><h3>' + esc(a.emc) + ' • ' + esc(a.name) + '</h3><p class="modal-sub">ทะเบียนครุภัณฑ์' + (/^EXP-\d+$/i.test(a.expenseRef || '') ? ' • ได้จากรายการ ' + esc(a.expenseRef) : ' • นำเข้าจากทะเบียนเดิม') + '</p></div>' +
       '<button class="modal-close" type="button" data-close-modal aria-label="ปิด">×</button></div>' +
       '<div class="modal-body">' +
       (state.modalFlash ? '<div class="flash">' + esc(state.modalFlash) + '</div>' : '') +
@@ -600,13 +600,13 @@
       '<div class="detail-item"><div class="detail-label">วันที่ได้มา / ขึ้นทะเบียน</div><div class="detail-value">' + thaiDate(a.dateGot) + '</div></div>' +
       disposeBlock +
       '<div class="detail-item"><div class="detail-label">คุณสมบัติอุปกรณ์</div><div class="detail-value">' + esc(a.qual || '—') + '</div></div>' +
-      '<div class="detail-item"><div class="detail-label">รายการค่าใช้จ่ายอ้างอิง</div><div class="detail-value">' + esc(a.expenseRef || '—') + '</div></div>' +
+      '<div class="detail-item"><div class="detail-label">รายการค่าใช้จ่าย / เอกสารจัดซื้ออ้างอิง</div><div class="detail-value">' + esc(a.expenseRef || '—') + '</div></div>' +
       '<div class="detail-item"><div class="detail-label">วันที่นำเข้าข้อมูล</div><div class="detail-value">' + thaiDate(a.importedAt) + '</div></div>' +
       '<div class="detail-item full"><div class="detail-label">หมายเหตุ</div><div class="detail-value">' + noteVal + '</div></div>' +
       oldInfo +
       '</div></div>' +
 
-      '<div class="modal-section"><h4>รูปภาพครุภัณฑ์</h4>' +
+      '<div class="modal-section"><h4>รูปภาพ / เอกสารแนบ</h4>' +
       '<div class="photo-links" style="margin-bottom:10px">' + photoHtml + '</div>' +
       '<div class="upload-box"><input type="file" id="assetPhotoInput" accept="image/*" multiple />' +
       '<div class="upload-inner"><span class="upload-icon">⇧</span><span>ถ่ายรูปหรือเลือกรูปเพื่อแนบ (แนบได้หลายรูป)</span></div></div>' +
