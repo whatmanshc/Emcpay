@@ -39,7 +39,7 @@
     tvItems: [], tvHistory: [], tvStatuses: TV_STATUS_FALLBACK.slice(), tvBuildings: [],
     tvFilters: { search: '', building: '', status: '', location: '', brand: '', dateFrom: '', dateTo: '' },
     tvLimit: PAGE_SIZE,
-    loanFilters: { status: 'all', search: '' },
+    loanFilters: { status: 'all', search: '', dateFrom: '', dateTo: '' },
     dashYear: 'all',
     expFilters: { search: '', year: '', category: '', plan: '', emc: '', dateFrom: '', dateTo: '' },
     expLimit: PAGE_SIZE,
@@ -270,6 +270,35 @@
     downloadCsv('EmcPay_ทะเบียน-TV_' + dateStampTH() + '.csv', header, rows);
     toast('ดาวน์โหลด CSV แล้ว ' + nf0(list.length) + ' เครื่อง (ตามตัวกรองที่เลือก)', 'success');
   }
+
+  function exportLoansCsv() {
+    var list = filteredLoans();
+    if (!csvReady(list)) return;
+    var header = ['ลำดับ', 'รหัสการยืม', 'เลขทะเบียน EMC', 'ชื่ออุปกรณ์', 'ผู้ยืม', 'ส่วนงาน / ห้อง', 'เบอร์โทรติดต่อ', 'สถานที่นำไปใช้',
+      'วันที่ยืม', 'กำหนดคืน', 'วันที่คืนจริง', 'สถานะ', 'หมายเหตุ', 'ผู้บันทึก', 'บันทึกเมื่อ', 'อัปเดตล่าสุด'];
+    var rows = list.map(function (l, i) {
+      return [
+        i + 1,
+        l.id || '',
+        l.emc || '',
+        l.assetName || '',
+        l.borrower || '',
+        l.dept || '',
+        l.phone || '',
+        l.useLocation || '',
+        isoToThaiSlash(l.borrowDate),
+        isoToThaiSlash(l.dueDate),
+        isoToThaiSlash(l.returnDate),
+        loanStatusOf(l),
+        l.note || '',
+        l.actor || '',
+        isoToThaiDateTime(l.createdAt),
+        isoToThaiDateTime(l.updatedAt)
+      ];
+    });
+    downloadCsv('EmcPay_ยืม-คืนอุปกรณ์_' + dateStampTH() + '.csv', header, rows);
+    toast('ดาวน์โหลด CSV แล้ว ' + nf0(list.length) + ' รายการ (ตามตัวกรองที่เลือก)', 'success');
+  }
   function recorder() {
     var v = ($('#fRecorder') && $('#fRecorder').value || '').trim();
     var stored = localStorage.getItem('rrj_recorder') || '';
@@ -453,7 +482,7 @@
     populateSelects();
     updateEmcPreview();
     populateLoanDatalist();
-    state.loanFilters = { status: 'all', search: '' };
+    state.loanFilters = { status: 'all', search: '', dateFrom: '', dateTo: '' };
     state.tvFilters = { search: '', building: '', status: '', location: '', brand: '', dateFrom: '', dateTo: '' };
     state.tvLimit = PAGE_SIZE;
     if ($('#expSuccess')) $('#expSuccess').classList.add('hidden');
@@ -1478,6 +1507,7 @@
     var list = state.loans.filter(function (l) {
       var st = loanStatusOf(l);
       if (f.status && f.status !== 'all' && st !== f.status) return false;
+      if (!inDateRange(l.borrowDate, f.dateFrom, f.dateTo)) return false;
       if (q) {
         var hay = [l.id, l.emc, l.assetName, l.borrower, l.dept, l.phone, l.useLocation, l.note, l.actor, st].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
@@ -1512,12 +1542,22 @@
     $('#loanStatusChips').innerHTML = defs.map(function (d) {
       return '<button type="button" class="chip' + (state.loanFilters.status === d.key ? ' active' : '') + '" data-loan-chip="' + esc(d.key) + '">' + esc(d.label) + ' <b>' + nf0(counts[d.key] || 0) + '</b></button>';
     }).join('');
+    var f = state.loanFilters;
     var searchEl = $('#loanSearch');
-    if (searchEl && searchEl.value !== state.loanFilters.search) searchEl.value = state.loanFilters.search;
+    if (searchEl && searchEl.value !== f.search) searchEl.value = f.search;
+    if ($('#loanDateFrom') && $('#loanDateFrom').value !== f.dateFrom) $('#loanDateFrom').value = f.dateFrom;
+    if ($('#loanDateTo') && $('#loanDateTo').value !== f.dateTo) $('#loanDateTo').value = f.dateTo;
+    var loanBadRange = dateRangeProblem(f);
+    $('#loanDateFrom').classList.toggle('invalid', loanBadRange);
+    $('#loanDateTo').classList.toggle('invalid', loanBadRange);
 
     var list = filteredLoans();
     var activeVisible = list.filter(function (l) { return l.status === 'ยืมอยู่'; }).length;
     $('#loanListSub').textContent = 'แสดง ' + nf0(list.length) + ' รายการ • กำลังยืมอยู่ ' + nf0(activeVisible) + ' รายการ';
+    setCsvState('#loanCsvBtn', '#loanCsvCount', list.length);
+    setFilterHint('#loanFilterHint', loanBadRange, loanBadRange
+      ? 'วันที่ยืม "จาก" ต้องไม่หลังวันที่ "ถึง" กรุณาปรับวันที่ใหม่'
+      : 'วันที่ยืมมีข้อมูล ' + nf0(countDated(state.loans, 'borrowDate')) + ' จาก ' + nf0(state.loans.length) + ' รายการ • ดาวน์โหลด CSV ตามตัวกรองด้านบน');
     var rows = list.map(function (l) {
       var noteHtml = l.note ? '<div class="row-sub">' + esc(l.note) + '</div>' : '';
       var contact = [];
@@ -2074,6 +2114,13 @@
       toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
     });
     $('#loanSearch').addEventListener('input', function () { state.loanFilters.search = this.value; renderLoans(); });
+    $('#loanDateFrom').addEventListener('change', function () { state.loanFilters.dateFrom = this.value; renderLoans(); });
+    $('#loanDateTo').addEventListener('change', function () { state.loanFilters.dateTo = this.value; renderLoans(); });
+    $('#clearLoanFilters').addEventListener('click', function () {
+      state.loanFilters = { status: 'all', search: '', dateFrom: '', dateTo: '' };
+      renderLoans();
+    });
+    $('#loanCsvBtn').addEventListener('click', exportLoansCsv);
     $('#loanStatusChips').addEventListener('click', function (ev) {
       var c = ev.target.closest ? ev.target.closest('[data-loan-chip]') : null;
       if (!c) return;

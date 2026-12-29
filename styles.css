@@ -353,6 +353,7 @@ code { background: #eef3f9; padding: 1px 6px; border-radius: 5px; font-size: 13p
 .filter-title-ico { width: 26px; height: 26px; border-radius: 8px; background: #e8f1f9; color: var(--blue); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; line-height: 1; }
 .filter-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
 .asset-filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.loan-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .filter-search { grid-column: 1 / -1; height: 42px; background: #fff; }
 .filter-search input { font-size: 14px; }
 .ffld { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -536,6 +537,7 @@ code { background: #eef3f9; padding: 1px 6px; border-radius: 5px; font-size: 13p
 .loan-list-head h2 { margin: 0; font-size: 16px; color: var(--navy); }
 .loan-search { flex: 0 1 320px; min-width: 220px; height: 38px; }
 .loan-chips { padding: 0 20px 12px; margin-bottom: 0; }
+.filter-card .loan-chips { padding: 0; margin: 12px 0 0; }
 .admin-table-card { margin-top: 16px; }
 .admin-table-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 10px; }
 .admin-table-head h2 { margin: 0; font-size: 16px; color: var(--navy); }
@@ -552,6 +554,7 @@ code { background: #eef3f9; padding: 1px 6px; border-radius: 5px; font-size: 13p
   .form-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
   .filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .asset-filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .filter-grid.loan-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .container { padding: 16px 13px 30px; }

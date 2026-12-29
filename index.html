@@ -450,7 +450,9 @@
       <section id="page-loans" class="page">
         <div class="page-head">
           <div><h2>ยืม–คืนอุปกรณ์</h2><p>อ้างอิงครุภัณฑ์จากเลขทะเบียน EMC • บันทึกการยืมและรับคืนลง Google Sheet</p></div>
-          <button class="btn btn-white" id="refreshLoansBtn">↻ โหลด / รีเฟรช</button>
+          <div class="page-actions">
+            <button class="btn btn-white" id="refreshLoansBtn">↻ โหลด / รีเฟรช</button>
+          </div>
         </div>
 
         <div class="stats-grid loan-stats">
@@ -535,12 +537,36 @@
           </aside>
         </div>
 
+        <div class="card filter-card">
+          <div class="filter-head">
+            <div class="filter-title"><span class="filter-title-ico" aria-hidden="true">⌕</span>ค้นหาและกรองรายการยืม–คืน</div>
+            <span class="pill-soft">เลือกได้หลายเงื่อนไขพร้อมกัน</span>
+          </div>
+          <div class="filter-grid loan-filter-grid">
+            <div class="search-box filter-search"><span>⌕</span><input id="loanSearch" type="search" placeholder="ค้นหาผู้ยืม เลข EMC สถานที่ หมายเหตุ..." /></div>
+            <div class="ffld">
+              <label for="loanDateFrom">วันที่ยืม จาก</label>
+              <input id="loanDateFrom" type="date" aria-label="วันที่ยืม เริ่มต้น" />
+            </div>
+            <div class="ffld">
+              <label for="loanDateTo">วันที่ยืม ถึง</label>
+              <input id="loanDateTo" type="date" aria-label="วันที่ยืม สิ้นสุด" />
+            </div>
+          </div>
+          <div class="status-chips loan-chips" id="loanStatusChips"></div>
+          <div class="filter-foot">
+            <span id="loanFilterHint" class="filter-hint">ดาวน์โหลด CSV จะได้เฉพาะรายการที่ตรงกับตัวกรองด้านบน เปิดไฟล์ใน Excel ได้ทันที</span>
+            <div class="filter-foot-actions">
+              <button id="clearLoanFilters" type="button" class="btn btn-ghost btn-sm">✕ ล้างตัวกรอง</button>
+              <button id="loanCsvBtn" type="button" class="btn btn-csv btn-sm" title="ดาวน์โหลดรายการตามตัวกรองเป็นไฟล์ CSV เปิดได้ใน Excel">⇩ ดาวน์โหลด CSV <span class="csv-count" id="loanCsvCount">0</span></button>
+            </div>
+          </div>
+        </div>
+
         <div class="card table-card loan-list-card">
           <div class="loan-list-head">
             <div><h2>รายการยืม–คืน</h2><p id="loanListSub" class="row-sub">—</p></div>
-            <div class="search-box loan-search"><span>⌕</span><input id="loanSearch" type="search" placeholder="ค้นหาผู้ยืม เลข EMC สถานที่..." /></div>
           </div>
-          <div class="status-chips loan-chips" id="loanStatusChips"></div>
           <div class="table-wrap">
             <table class="data-table">
               <thead><tr>
