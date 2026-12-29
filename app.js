@@ -3,7 +3,12 @@
 
   // ที่อยู่ของส่วนเชื่อมต่อ (Google Apps Script Web App) — รหัสผ่านไม่ได้เก็บไว้ในไฟล์นี้
   var API_URL = 'https://script.google.com/macros/s/AKfycbyYj3GjoJWZBRYIhXihOSntA_bhUzhIMa8m7EtM-oDI6XxGB0BO6e472sigOlPVWXrQ/exec';
-  var LOGIN_USERNAME = 'whatman';
+
+  var ROLE_META = {
+    admin: { cls: 's-purple', label: 'ผู้ดูแลระบบ', short: 'ผู้ดูแลระบบ' },
+    full: { cls: 's-ok', label: 'ใช้งานทั้งหมด', short: 'ใช้งานทั้งหมด' },
+    borrow: { cls: 's-warn', label: 'ยืม–คืนเท่านั้น', short: 'ยืม–คืนเท่านั้น' }
+  };
 
   var CAT_COLORS = ['#2563eb', '#0d9488', '#f59e0b', '#8b5cf6', '#ef4444', '#64748b', '#0ea5e9', '#84cc16'];
   var STATUS_META = {
@@ -18,7 +23,11 @@
 
   var state = {
     secret: sessionStorage.getItem('rrj_secret') || '',
+    username: sessionStorage.getItem('rrj_user') || '',
+    me: null,
     expenses: [], assets: [], history: [], categories: [], plans: [], statuses: [], meta: {},
+    loans: [], users: [],
+    loanFilters: { status: 'all', search: '' },
     dashYear: 'all',
     expFilters: { search: '', year: '', category: '', plan: '', emc: '' },
     expLimit: PAGE_SIZE,
@@ -75,6 +84,8 @@
       var m = /^EMC-N(\d+)$/.exec(a.emc || '');
       if (m) max = Math.max(max, Number(m[1]));
     });
+    var metaNext = /^EMC-N(\d+)$/.exec((state.meta && state.meta.nextEmc) || '');
+    if (metaNext) max = Math.max(max, Number(metaNext[1]) - 1);
     return Math.max(max + 1, 301);
   }
   function splitTags(s) {
@@ -88,12 +99,20 @@
     var stored = localStorage.getItem('rrj_recorder') || '';
     return v || stored || 'ไม่ระบุ';
   }
+  function actorName() {
+    if (state.me && (state.me.displayName || state.me.username)) return state.me.displayName || state.me.username;
+    return recorder();
+  }
+  function currentRole() { return (state.me && state.me.role) || ''; }
+  function canFull() { var r = currentRole(); return r === 'admin' || r === 'full'; }
+  function isAdmin() { return currentRole() === 'admin'; }
+  function roleLabel(role) { return (ROLE_META[role] && ROLE_META[role].label) || role || 'ไม่ระบุ'; }
 
   function isAuthError(code) { return code === 'BAD_PIN' || code === 'BAD_AUTH' || code === 'BAD_LOGIN'; }
 
   // ---------- API ----------
-  async function callApi(token, action, payload) {
-    var body = Object.assign({ action: action, pin: token }, payload || {});
+  async function callApi(username, token, action, payload) {
+    var body = Object.assign({ action: action, authUser: username, pin: token }, payload || {});
     var res;
     try {
       res = await fetch(API_URL, {
@@ -116,9 +135,9 @@
   }
   async function api(action, payload) {
     try {
-      return await callApi(state.secret, action, payload);
+      return await callApi(state.username, state.secret, action, payload);
     } catch (e) {
-      if (isAuthError(e.code)) logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+      if (isAuthError(e.code)) logout(e.code === 'BAD_LOGIN' ? (e.message || 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่') : 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
       throw e;
     }
   }
@@ -180,17 +199,24 @@
   }
   function logout(msg) {
     state.secret = '';
+    state.username = '';
+    state.me = null;
+    state.expenses = []; state.assets = []; state.history = []; state.categories = []; state.plans = []; state.statuses = [];
+    state.loans = []; state.users = [];
     sessionStorage.removeItem('rrj_secret');
+    sessionStorage.removeItem('rrj_user');
     closeModal();
     showLogin(msg || '');
   }
-  async function loginWithPassword(password) {
+  async function loginWithPassword(username, password) {
     var btn = $('#loginBtn');
     btn.disabled = true; btn.textContent = 'กำลังตรวจสอบ...';
     try {
-      var data = await callApi(password, 'bootstrap', {});
+      var data = await callApi(username, password, 'bootstrap', {});
+      state.username = String(username || '').trim().toLowerCase();
       state.secret = password;
       sessionStorage.setItem('rrj_secret', password);
+      sessionStorage.setItem('rrj_user', state.username);
       applyBootstrap(data);
       $('#loginScreen').classList.add('hidden');
       $('#app').classList.remove('hidden');
@@ -202,6 +228,7 @@
   }
 
   function applyBootstrap(d) {
+    state.me = d.me || null;
     state.expenses = d.expenses || [];
     state.assets = d.assets || [];
     state.history = d.history || [];
@@ -209,18 +236,46 @@
     state.plans = d.plans || [];
     state.statuses = d.statuses || [];
     state.meta = d.meta || {};
+    state.loans = d.loans || [];
+    state.users = d.users || [];
+    applyRoleUI();
+  }
+
+  function applyRoleUI() {
+    var full = canFull(), admin = isAdmin();
+    $$('.nav-btn').forEach(function (b) {
+      var page = b.getAttribute('data-page');
+      var show = true;
+      if (page === 'admin') show = admin;
+      else if (page === 'loans') show = true;
+      else show = full;
+      b.classList.toggle('hidden', !show);
+    });
+    var sheetLink = $('#sheetLink');
+    if (sheetLink) sheetLink.classList.toggle('hidden', !full);
+    var chip = $('#recorderChip');
+    if (chip) {
+      if (state.me) {
+        chip.textContent = (state.me.displayName || state.me.username) + ' • ' + (ROLE_META[state.me.role] ? ROLE_META[state.me.role].short : state.me.role);
+        chip.title = 'ชื่อผู้ใช้: ' + state.me.username + ' • สิทธิ์: ' + roleLabel(state.me.role);
+      } else { chip.textContent = 'ผู้ใช้งาน'; }
+    }
   }
 
   function initAfterLogin() {
     $('#sheetLink').href = state.meta.spreadsheetUrl || '#';
     var saved = localStorage.getItem('rrj_recorder') || '';
     if (saved && $('#fRecorder')) $('#fRecorder').value = saved;
-    updateRecorderChip();
-    if (!$('#fDate').value) $('#fDate').value = todayISO();
     populateSelects();
     updateEmcPreview();
+    populateLoanDatalist();
+    state.loanFilters = { status: 'all', search: '' };
+    if ($('#expSuccess')) $('#expSuccess').classList.add('hidden');
+    if ($('#userSuccess')) $('#userSuccess').classList.add('hidden');
+    resetLoanForm();
     renderAll();
-    showPage('dashboard');
+    showPage(canFull() ? 'dashboard' : 'loans');
+    if (canFull()) updateRecorderChip();
   }
 
   async function loadData(showOverlay, overlayText) {
@@ -229,6 +284,7 @@
       var d = await api('bootstrap', {});
       applyBootstrap(d);
       populateSelects();
+      populateLoanDatalist();
       renderAll();
     } catch (e) {
       if (!isAuthError(e.code)) toast(e.message || 'โหลดข้อมูลไม่สำเร็จ', 'error');
@@ -265,19 +321,34 @@
     var depts = Array.from(new Set(state.assets.map(function (a) { return a.dept || 'ไม่ระบุ'; }))).sort();
     state.assetFilters.dept = setOptions($('#assetDeptFilter'), depts.map(function (d) { return { value: d, label: d }; }), 'ทุกส่วนงาน');
   }
+  function populateLoanDatalist() {
+    var list = $('#loanEmcList');
+    if (!list) return;
+    list.innerHTML = state.assets.slice().sort(function (a, b) { return a.emc < b.emc ? -1 : (a.emc > b.emc ? 1 : 0); }).map(function (a) {
+      return '<option value="' + esc(a.emc) + '">' + esc(a.name + ' • ' + (a.status || 'ไม่ระบุ')) + '</option>';
+    }).join('');
+  }
 
   // ---------- Navigation ----------
   function showPage(name) {
+    if (!canFull() && ['dashboard', 'expense', 'expenses', 'assets', 'admin'].indexOf(name) >= 0) name = 'loans';
+    if (name === 'admin' && !isAdmin()) name = 'dashboard';
     $$('.page').forEach(function (p) { p.classList.toggle('active', p.id === 'page-' + name); });
     $$('.nav-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-page') === name); });
     try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
     if (name === 'dashboard') renderDashboard();
+    if (name === 'loans') { renderLoans(); populateLoanDatalist(); }
+    if (name === 'admin') renderUsers();
   }
 
   function renderAll() {
-    renderDashboard();
-    renderExpenses();
-    renderAssets();
+    if (canFull()) {
+      renderDashboard();
+      renderExpenses();
+      renderAssets();
+    }
+    renderLoans();
+    if (isAdmin()) renderUsers();
   }
 
   // ---------- Dashboard ----------
@@ -432,7 +503,7 @@
       if (f.plan && e.plan !== f.plan) return false;
       if (f.emc && e.emcStatus !== f.emc) return false;
       if (q) {
-        var hay = [e.id, e.item, e.note, e.emc, e.category, e.plan, e.payer, e.receipt, e.recorder, e.oldPlan, e.oldWork, e.source].join(' ').toLowerCase();
+        var hay = [e.id, e.item, e.note, e.location, e.emc, e.category, e.plan, e.payer, e.receipt, e.recorder, e.oldPlan, e.oldWork, e.source].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
       }
       return true;
@@ -459,12 +530,14 @@
 
     var rows = list.slice(0, state.expLimit).map(function (e) {
       var sub = '';
-      if (e.source) sub = '<div class="row-sub italic">' + esc(e.source) + '</div>';
-      else if (e.note) sub = '<div class="row-sub">' + esc(e.note) + '</div>';
+      if (e.location) sub += '<div class="row-sub">สถานที่: ' + esc(e.location) + '</div>';
+      if (e.source) sub += '<div class="row-sub italic">' + esc(e.source) + '</div>';
+      else if (e.note) sub += '<div class="row-sub">' + esc(e.note) + '</div>';
       var action = '';
       if (e.emcStatus === 'รอออกเลข') {
-        action = '<button class="btn btn-primary btn-sm" data-issue-emc="' + esc(e.id) + '">ออกเลข EMC</button>';
+        action = '<button class="btn btn-primary btn-sm" data-issue-emc="' + esc(e.id) + '">ออกเลข EMC</button> ';
       }
+      action += '<button type="button" class="btn btn-mini danger" data-delete-expense="' + esc(e.id) + '" aria-label="ลบรายการ ' + esc(e.id) + '">ลบ</button>';
       return '<tr>' +
         '<td class="date-cell">' + thaiDate(e.datePaid) + '</td>' +
         '<td><div class="row-main">' + esc(e.item) + '</div>' + sub + '</td>' +
@@ -544,7 +617,8 @@
         '<td>' + esc(a.location || '—') + '</td>' +
         '<td>' + esc(a.owner || '—') + '</td>' +
         '<td>' + statusBadge(a.status) + '</td>' +
-        '<td class="nowrap"><button class="btn btn-mini" data-asset-open="' + esc(a.emc) + '">ดู / เปลี่ยนสถานะ</button></td></tr>';
+        '<td class="nowrap"><button class="btn btn-mini" data-asset-open="' + esc(a.emc) + '">ดู / เปลี่ยนสถานะ</button> ' +
+        '<button type="button" class="btn btn-mini danger" data-delete-asset="' + esc(a.emc) + '" aria-label="ลบครุภัณฑ์ ' + esc(a.emc) + '">ลบ</button></td></tr>';
     }).join('');
     $('#assetBody').innerHTML = rows;
     $('#assetEmpty').classList.toggle('hidden', list.length > 0);
@@ -582,7 +656,8 @@
     var oldInfo = a.oldInfo ? '<div class="detail-item full"><div class="detail-label">ข้อมูลเดิมจากทะเบียนเก่า</div><div class="detail-value">' + esc(a.oldInfo) + '</div></div>' : '';
     var noteVal = a.note ? esc(a.note) : '<span class="detail-value muted">—</span>';
 
-    var statusOptions = state.statuses.map(function (s) {
+    var isBorrowed = a.status === 'ยืมอยู่';
+    var statusOptions = state.statuses.filter(function (s) { return s !== 'ยืมอยู่'; }).map(function (s) {
       return '<option value="' + esc(s) + '"' + (s === a.status ? ' selected' : '') + '>' + esc(s) + '</option>';
     }).join('');
 
@@ -595,9 +670,13 @@
       (state.modalFlash ? '<div class="flash">' + esc(state.modalFlash) + '</div>' : '') +
       '<div class="modal-section"><h4>ข้อมูลครุภัณฑ์</h4><div class="detail-grid">' +
       '<div class="detail-item"><div class="detail-label">ส่วนงาน</div><div class="detail-value">' + esc(a.dept || '—') + '</div></div>' +
-      '<div class="detail-item"><div class="detail-label">สถานที่</div><div class="detail-value">' + esc(a.location || '—') + '</div></div>' +
       '<div class="detail-item"><div class="detail-label">ผู้รับผิดชอบ</div><div class="detail-value">' + esc(a.owner || '—') + '</div></div>' +
       '<div class="detail-item"><div class="detail-label">วันที่ได้มา / ขึ้นทะเบียน</div><div class="detail-value">' + thaiDate(a.dateGot) + '</div></div>' +
+      '<div class="detail-item full"><div class="detail-label">สถานที่ (แก้ไขได้)</div>' +
+      '<form id="assetLocationForm" class="inline-edit" novalidate>' +
+      '<input id="assetLocationInput" type="text" maxlength="200" value="' + esc(a.location || '') + '" placeholder="ระบุสถานที่ เช่น ห้องศูนย์สื่อ อาคาร 2" aria-label="สถานที่ของครุภัณฑ์" />' +
+      '<button type="submit" id="saveAssetLocationBtn" class="btn btn-primary btn-sm">บันทึกสถานที่</button>' +
+      '</form></div>' +
       disposeBlock +
       '<div class="detail-item"><div class="detail-label">คุณสมบัติอุปกรณ์</div><div class="detail-value">' + esc(a.qual || '—') + '</div></div>' +
       '<div class="detail-item"><div class="detail-label">รายการค่าใช้จ่าย / เอกสารจัดซื้ออ้างอิง</div><div class="detail-value">' + esc(a.expenseRef || '—') + '</div></div>' +
@@ -613,16 +692,18 @@
       '<div class="row-sub" style="margin-top:6px">ระบบจะตั้งชื่อไฟล์เป็นเลข EMC และเก็บไว้ในโฟลเดอร์ รูปภาพ/ครุภัณฑ์</div></div>' +
 
       '<div class="modal-section"><h4>เปลี่ยนสถานะ</h4>' +
-      '<form id="assetStatusForm" class="status-form" novalidate>' +
-      '<div class="status-form-grid">' +
-      '<div class="field"><label for="newStatus">สถานะใหม่ <span class="req">*</span></label><select id="newStatus">' + statusOptions + '</select></div>' +
-      '<div class="field"><label for="statusActor">ผู้เปลี่ยนสถานะ</label><input id="statusActor" type="text" maxlength="100" value="' + esc((localStorage.getItem('rrj_recorder') || '').trim()) + '" placeholder="ชื่อผู้เปลี่ยน" /></div>' +
-      '<div class="field" id="disposeDateField"><label for="disposeDate">วันที่จำหน่าย</label><input id="disposeDate" type="date" value="' + todayISO() + '" /></div>' +
-      '<div class="field span-2" id="statusNoteField"><label for="statusNote" id="statusNoteLabel">หมายเหตุการเปลี่ยนสถานะ</label><textarea id="statusNote" rows="2" maxlength="500" placeholder="ระบุเหตุผลหรือรายละเอียด (ไม่บังคับ)"></textarea></div>' +
-      '</div>' +
-      '<div class="form-actions"><button type="submit" id="saveStatusBtn" class="btn btn-primary btn-sm">ยืนยันเปลี่ยนสถานะ</button>' +
-      '<span class="row-sub">ทุกการเปลี่ยนสถานะจะถูกบันทึกในประวัติ</span></div>' +
-      '</form></div>' +
+      (isBorrowed
+        ? '<div class="info-callout">ครุภัณฑ์นี้กำลังถูกยืมอยู่ กรุณาบันทึกคืนได้ที่หน้า <b>ยืม–คืนอุปกรณ์</b> เมื่อรับคืนแล้วสถานะจะกลับเป็น <b>ปกติ</b> โดยอัตโนมัติ</div>'
+        : '<form id="assetStatusForm" class="status-form" novalidate>' +
+          '<div class="status-form-grid">' +
+          '<div class="field"><label for="newStatus">สถานะใหม่ <span class="req">*</span></label><select id="newStatus">' + statusOptions + '</select></div>' +
+          '<div class="field"><label for="statusActor">ผู้เปลี่ยนสถานะ</label><input id="statusActor" type="text" maxlength="100" value="' + esc(actorName()) + '" placeholder="ชื่อผู้เปลี่ยน" /></div>' +
+          '<div class="field" id="disposeDateField"><label for="disposeDate">วันที่จำหน่าย</label><input id="disposeDate" type="date" value="' + todayISO() + '" /></div>' +
+          '<div class="field span-2" id="statusNoteField"><label for="statusNote" id="statusNoteLabel">หมายเหตุการเปลี่ยนสถานะ</label><textarea id="statusNote" rows="2" maxlength="500" placeholder="ระบุเหตุผลหรือรายละเอียด (ไม่บังคับ)"></textarea></div>' +
+          '</div>' +
+          '<div class="form-actions"><button type="submit" id="saveStatusBtn" class="btn btn-primary btn-sm">ยืนยันเปลี่ยนสถานะ</button>' +
+          '<span class="row-sub">ทุกการเปลี่ยนสถานะจะถูกบันทึกในประวัติ</span></div>' +
+          '</form>') + '</div>' +
 
       '<div class="modal-section"><h4>ประวัติสถานะ</h4><div class="timeline">' + histHtml + '</div></div>' +
       '</div></div></div>';
@@ -632,59 +713,81 @@
     $('[data-close-modal]', $('#modalRoot')).addEventListener('click', closeModal);
     overlay.addEventListener('click', function (e) { if (e.target === overlay) closeModal(); });
 
-    var sel = $('#newStatus');
-    var reasonLabel = $('#statusNoteLabel');
-    var noteInput = $('#statusNote');
-    var disposeField = $('#disposeDateField');
-    function syncStatusFields(keepNote) {
-      var isDispose = sel.value === 'จำหน่ายแล้ว';
-      disposeField.classList.toggle('hidden', !isDispose);
-      if (isDispose) {
-        reasonLabel.innerHTML = 'เหตุผลที่จำหน่าย <span class="req">*</span>';
-        noteInput.placeholder = 'เช่น ชำรุดเสียหาย เสื่อมสภาพ สูญหาย';
-      } else {
-        reasonLabel.textContent = 'หมายเหตุการเปลี่ยนสถานะ';
-        noteInput.placeholder = 'ระบุเหตุผลหรือรายละเอียด (ไม่บังคับ)';
-      }
-      if (!keepNote) noteInput.value = '';
+    var locForm = $('#assetLocationForm');
+    if (locForm) {
+      locForm.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var input = $('#assetLocationInput');
+        var locBtn = $('#saveAssetLocationBtn');
+        var location = input.value.trim();
+        locBtn.disabled = true; locBtn.textContent = 'กำลังบันทึก...';
+        try {
+          var locRes = await api('updateAssetLocation', { emc: emc, location: location, actor: actorName() });
+          toast(locRes.message || 'บันทึกสถานที่แล้ว', 'success');
+          await loadData(false);
+          openAssetModal(emc, 'บันทึกสถานที่แล้ว: ' + (location || 'ล้างสถานที่'));
+        } catch (e) {
+          if (!isAuthError(e.code)) toast(e.message || 'บันทึกสถานที่ไม่สำเร็จ', 'error');
+          locBtn.disabled = false; locBtn.textContent = 'บันทึกสถานที่';
+        }
+      });
     }
-    sel.addEventListener('change', function () { syncStatusFields(false); });
-    syncStatusFields(true);
 
-    $('#assetStatusForm').addEventListener('submit', async function (ev) {
-      ev.preventDefault();
-      var newStatus = sel.value;
-      var note = noteInput.value.trim();
-      var actor = $('#statusActor').value.trim() || recorder();
-      if (newStatus === 'จำหน่ายแล้ว' && !note) {
-        noteInput.classList.add('invalid');
-        noteInput.focus();
-        toast('กรุณาระบุเหตุผลที่จำหน่าย', 'error');
-        return;
+    if (!isBorrowed) {
+      var sel = $('#newStatus');
+      var reasonLabel = $('#statusNoteLabel');
+      var noteInput = $('#statusNote');
+      var disposeField = $('#disposeDateField');
+      function syncStatusFields(keepNote) {
+        var isDispose = sel.value === 'จำหน่ายแล้ว';
+        disposeField.classList.toggle('hidden', !isDispose);
+        if (isDispose) {
+          reasonLabel.innerHTML = 'เหตุผลที่จำหน่าย <span class="req">*</span>';
+          noteInput.placeholder = 'เช่น ชำรุดเสียหาย เสื่อมสภาพ สูญหาย';
+        } else {
+          reasonLabel.textContent = 'หมายเหตุการเปลี่ยนสถานะ';
+          noteInput.placeholder = 'ระบุเหตุผลหรือรายละเอียด (ไม่บังคับ)';
+        }
+        if (!keepNote) noteInput.value = '';
       }
-      if (newStatus === a.status && !note) {
-        toast('สถานะเดิมอยู่แล้ว หากต้องการบันทึกหมายเหตุกรุณากรอกช่องหมายเหตุ', 'warn');
-        return;
-      }
-      var payload = { emc: emc, newStatus: newStatus, note: note, actor: actor };
-      if (newStatus === 'จำหน่ายแล้ว') {
-        var dd = $('#disposeDate').value;
-        if (!dd) { toast('กรุณาเลือกวันที่จำหน่าย', 'error'); return; }
-        payload.disposeDate = dd;
-      }
-      var btn = $('#saveStatusBtn');
-      btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
-      try {
-        var res = await api('updateAssetStatus', payload);
-        if (actor && actor !== 'ไม่ระบุ') { localStorage.setItem('rrj_recorder', actor); }
-        toast(res.message || 'เปลี่ยนสถานะแล้ว', 'success');
-        await loadData(false);
-        openAssetModal(emc, res.message || 'บันทึกการเปลี่ยนสถานะแล้ว');
-      } catch (e) {
-        if (!isAuthError(e.code)) toast(e.message || 'เปลี่ยนสถานะไม่สำเร็จ', 'error');
-        btn.disabled = false; btn.textContent = 'ยืนยันเปลี่ยนสถานะ';
-      }
-    });
+      sel.addEventListener('change', function () { syncStatusFields(false); });
+      syncStatusFields(true);
+
+      $('#assetStatusForm').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var newStatus = sel.value;
+        var note = noteInput.value.trim();
+        var actor = $('#statusActor').value.trim() || actorName();
+        if (newStatus === 'จำหน่ายแล้ว' && !note) {
+          noteInput.classList.add('invalid');
+          noteInput.focus();
+          toast('กรุณาระบุเหตุผลที่จำหน่าย', 'error');
+          return;
+        }
+        if (newStatus === a.status && !note) {
+          toast('สถานะเดิมอยู่แล้ว หากต้องการบันทึกหมายเหตุกรุณากรอกช่องหมายเหตุ', 'warn');
+          return;
+        }
+        var payload = { emc: emc, newStatus: newStatus, note: note, actor: actor };
+        if (newStatus === 'จำหน่ายแล้ว') {
+          var dd = $('#disposeDate').value;
+          if (!dd) { toast('กรุณาเลือกวันที่จำหน่าย', 'error'); return; }
+          payload.disposeDate = dd;
+        }
+        var stBtn = $('#saveStatusBtn');
+        stBtn.disabled = true; stBtn.textContent = 'กำลังบันทึก...';
+        try {
+          var res = await api('updateAssetStatus', payload);
+          if (actor && actor !== 'ไม่ระบุ') { localStorage.setItem('rrj_recorder', actor); }
+          toast(res.message || 'เปลี่ยนสถานะแล้ว', 'success');
+          await loadData(false);
+          openAssetModal(emc, res.message || 'บันทึกการเปลี่ยนสถานะแล้ว');
+        } catch (e) {
+          if (!isAuthError(e.code)) toast(e.message || 'เปลี่ยนสถานะไม่สำเร็จ', 'error');
+          stBtn.disabled = false; stBtn.textContent = 'ยืนยันเปลี่ยนสถานะ';
+        }
+      });
+    }
 
     var photoInput = $('#assetPhotoInput');
     photoInput.addEventListener('change', async function () {
@@ -800,9 +903,7 @@
   }
 
   function updateRecorderChip() {
-    var saved = (localStorage.getItem('rrj_recorder') || '').trim();
-    $('#recorderChip').textContent = saved || 'ผู้ใช้งาน';
-    $('#recorderChip').title = saved ? 'ผู้บันทึก: ' + saved : 'ยังไม่ได้ระบุชื่อผู้บันทึก';
+    applyRoleUI();
   }
 
   async function handleExpenseSubmit(ev) {
@@ -839,11 +940,13 @@
       datePaid: datePaid, item: item, category: category, plan: plan, qty: qty, amount: amount,
       needEmc: needEmc, pending: needEmc && mode === 'pending',
       payer: $('#fPayer').value.trim(), receipt: $('#fReceipt').value.trim(),
+      location: $('#fLocation') ? $('#fLocation').value.trim() : '',
       note: $('#fNote').value.trim(), recorder: rec, actor: rec
     };
     localStorage.setItem('rrj_recorder', rec);
     updateRecorderChip();
 
+    $('#expSuccess').classList.add('hidden');
     var btn = $('#saveExpenseBtn');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-sm"></span> กำลังบันทึก...';
@@ -883,6 +986,467 @@
     }
   }
 
+  // ---------- Loans ----------
+  function loanStatusOf(loan) {
+    if (loan.status === 'คืนแล้ว') return 'คืนแล้ว';
+    if (loan.dueDate && loan.dueDate < todayISO()) return 'เกินกำหนด';
+    return 'ยืมอยู่';
+  }
+  function loanBadge(loan) {
+    var st = loanStatusOf(loan);
+    var cls = st === 'คืนแล้ว' ? 's-ok' : (st === 'เกินกำหนด' ? 's-danger' : 's-warn');
+    return '<span class="badge ' + cls + '">' + esc(st) + '</span>';
+  }
+  function findLoan(id) {
+    for (var i = 0; i < state.loans.length; i++) if (state.loans[i].id === id) return state.loans[i];
+    return null;
+  }
+  function filteredLoans() {
+    var f = state.loanFilters;
+    var q = (f.search || '').trim().toLowerCase();
+    var list = state.loans.filter(function (l) {
+      var st = loanStatusOf(l);
+      if (f.status && f.status !== 'all' && st !== f.status) return false;
+      if (q) {
+        var hay = [l.id, l.emc, l.assetName, l.borrower, l.dept, l.phone, l.useLocation, l.note, l.actor, st].join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+    list.sort(function (a, b) {
+      var aa = a.status === 'ยืมอยู่' ? 0 : 1, bb = b.status === 'ยืมอยู่' ? 0 : 1;
+      if (aa !== bb) return aa - bb;
+      if (a.borrowDate !== b.borrowDate) return a.borrowDate < b.borrowDate ? 1 : -1;
+      return a.id < b.id ? 1 : -1;
+    });
+    return list;
+  }
+  function renderLoans() {
+    if (!$('#loanBody')) return;
+    var active = 0, overdue = 0, returned = 0;
+    var counts = { all: state.loans.length, 'ยืมอยู่': 0, 'เกินกำหนด': 0, 'คืนแล้ว': 0 };
+    state.loans.forEach(function (l) {
+      var st = loanStatusOf(l);
+      counts[st] = (counts[st] || 0) + 1;
+      if (st === 'คืนแล้ว') returned++;
+      else { active++; if (st === 'เกินกำหนด') overdue++; }
+    });
+    var available = state.assets.filter(function (a) { return a.status === 'ปกติ'; }).length;
+    $('#loanStatActive').textContent = nf0(active);
+    $('#loanStatOverdue').textContent = nf0(overdue);
+    $('#loanStatReturned').textContent = nf0(returned);
+    $('#loanStatAvailable').textContent = nf0(available);
+
+    var defs = [{ key: 'all', label: 'ทั้งหมด' }, { key: 'ยืมอยู่', label: 'ยืมอยู่' }, { key: 'เกินกำหนด', label: 'เกินกำหนด' }, { key: 'คืนแล้ว', label: 'คืนแล้ว' }];
+    $('#loanStatusChips').innerHTML = defs.map(function (d) {
+      return '<button type="button" class="chip' + (state.loanFilters.status === d.key ? ' active' : '') + '" data-loan-chip="' + esc(d.key) + '">' + esc(d.label) + ' <b>' + nf0(counts[d.key] || 0) + '</b></button>';
+    }).join('');
+    var searchEl = $('#loanSearch');
+    if (searchEl && searchEl.value !== state.loanFilters.search) searchEl.value = state.loanFilters.search;
+
+    var list = filteredLoans();
+    var activeVisible = list.filter(function (l) { return l.status === 'ยืมอยู่'; }).length;
+    $('#loanListSub').textContent = 'แสดง ' + nf0(list.length) + ' รายการ • กำลังยืมอยู่ ' + nf0(activeVisible) + ' รายการ';
+    var rows = list.map(function (l) {
+      var noteHtml = l.note ? '<div class="row-sub">' + esc(l.note) + '</div>' : '';
+      var contact = [];
+      if (l.dept) contact.push(esc(l.dept));
+      if (l.phone) contact.push(esc(l.phone));
+      var action = l.status === 'ยืมอยู่'
+        ? '<button type="button" class="btn btn-primary btn-sm" data-return-loan="' + esc(l.id) + '">บันทึกคืน</button>'
+        : '<span class="cell-muted">—</span>';
+      return '<tr>' +
+        '<td class="nowrap"><div class="row-main">' + esc(l.id) + '</div>' + (l.createdAt ? '<div class="row-sub">' + thaiDate(l.createdAt) + '</div>' : '') + '</td>' +
+        '<td><span class="emc-tag">' + esc(l.emc) + '</span><div class="row-sub">' + esc(l.assetName || '—') + '</div></td>' +
+        '<td><div class="row-main">' + esc(l.borrower) + '</div>' + (contact.length ? '<div class="row-sub">' + contact.join(' • ') + '</div>' : '') + noteHtml + '</td>' +
+        '<td>' + esc(l.useLocation || '—') + '</td>' +
+        '<td class="date-cell">' + thaiDate(l.borrowDate) + '</td>' +
+        '<td class="date-cell">' + (l.dueDate ? thaiDate(l.dueDate) : '—') + '</td>' +
+        '<td class="date-cell">' + (l.returnDate ? thaiDate(l.returnDate) : '—') + '</td>' +
+        '<td>' + loanBadge(l) + '</td>' +
+        '<td class="nowrap">' + action + '</td></tr>';
+    }).join('');
+    $('#loanBody').innerHTML = rows;
+    $('#loanEmpty').classList.toggle('hidden', list.length > 0);
+  }
+  function findAssetByEmcLoose(raw) {
+    var emc = String(raw || '').trim().toUpperCase();
+    if (!emc) return null;
+    for (var i = 0; i < state.assets.length; i++) if (state.assets[i].emc === emc) return state.assets[i];
+    return null;
+  }
+  function renderLoanAssetInfo() {
+    var box = $('#loanAssetInfo');
+    if (!box) return;
+    var raw = $('#loanEmc') ? $('#loanEmc').value : '';
+    if (!String(raw || '').trim()) {
+      box.className = 'asset-pick';
+      box.textContent = 'เลือกเลข EMC เพื่อดูชื่ออุปกรณ์และสถานะ';
+      return;
+    }
+    var a = findAssetByEmcLoose(raw);
+    if (!a) {
+      box.className = 'asset-pick bad';
+      box.innerHTML = 'ไม่พบเลขทะเบียน EMC นี้ในทะเบียนครุภัณฑ์';
+      return;
+    }
+    var ok = a.status === 'ปกติ';
+    box.className = 'asset-pick ' + (ok ? 'ok' : 'bad');
+    var meta = [a.dept, a.location, a.owner].filter(Boolean).map(esc).join(' • ');
+    box.innerHTML = '<b>' + esc(a.name) + '</b> ' + statusBadge(a.status) +
+      (meta ? '<div class="row-sub">' + meta + '</div>' : '') +
+      (ok ? '' : '<div class="row-sub" style="color:#b91c1c">ครุภัณฑ์นี้ไม่พร้อมให้ยืม (ต้องมีสถานะปกติ)</div>');
+  }
+  function resetLoanForm(keepSuccess) {
+    var form = $('#loanForm');
+    if (!form) return;
+    form.reset();
+    $('#loanBorrowDate').value = todayISO();
+    $('#loanDueDate').min = '';
+    $$('.invalid', form).forEach(function (el) { el.classList.remove('invalid'); });
+    if (!keepSuccess) $('#loanSuccess').classList.add('hidden');
+    renderLoanAssetInfo();
+  }
+  async function handleLoanSubmit(ev) {
+    ev.preventDefault();
+    var form = $('#loanForm');
+    var invalid = false;
+    function check(id, cond) {
+      var el = $(id);
+      if (!el) return;
+      el.classList.toggle('invalid', !cond);
+      if (!cond) invalid = true;
+    }
+    var emcInput = $('#loanEmc');
+    emcInput.value = emcInput.value.trim().toUpperCase();
+    var emc = emcInput.value;
+    var a = findAssetByEmcLoose(emc);
+    var borrower = $('#loanBorrower').value.trim();
+    var useLocation = $('#loanUseLocation').value.trim();
+    var borrowDate = $('#loanBorrowDate').value;
+    var dueDate = $('#loanDueDate').value;
+    check('#loanEmc', /^EMC-N\d{5}$/.test(emc) && !!a);
+    check('#loanBorrower', borrower.length > 0);
+    check('#loanUseLocation', useLocation.length > 0);
+    check('#loanBorrowDate', /^\d{4}-\d{2}-\d{2}$/.test(borrowDate));
+    check('#loanDueDate', !dueDate || (/^\d{4}-\d{2}-\d{2}$/.test(dueDate) && dueDate >= borrowDate));
+    if (!invalid && a && a.status !== 'ปกติ') {
+      invalid = true;
+      toast('ครุภัณฑ์ ' + a.emc + ' ไม่พร้อมให้ยืม (สถานะ ' + (a.status || 'ไม่ระบุ') + ')', 'error');
+    }
+    if (invalid) {
+      var first = $('.invalid', form);
+      if (first) first.focus();
+      toast('กรุณากรอกเลข EMC ที่มีในทะเบียน ชื่อผู้ยืม สถานที่นำไปใช้ และวันที่ให้ครบ', 'error');
+      return;
+    }
+    var payload = {
+      emc: emc, borrower: borrower, dept: $('#loanDept').value.trim(), phone: $('#loanPhone').value.trim(),
+      useLocation: useLocation, borrowDate: borrowDate, dueDate: dueDate, note: $('#loanNote').value.trim(),
+      actor: actorName()
+    };
+    $('#loanSuccess').classList.add('hidden');
+    var btn = $('#saveLoanBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-sm"></span> กำลังบันทึก...';
+    try {
+      var res = await api('createLoan', payload);
+      var loan = res.loan;
+      await loadData(false);
+      resetLoanForm(true);
+      var sp = $('#loanSuccess');
+      sp.innerHTML = '<strong>✓ บันทึกการยืมแล้ว • ' + esc(loan.id) + '</strong>' +
+        '<div>' + esc(loan.emc) + ' • ' + esc(loan.assetName) + '</div>' +
+        '<div>ผู้ยืม: ' + esc(loan.borrower) + ' • สถานที่นำไปใช้: ' + esc(loan.useLocation) + ' • กำหนดคืน: ' + (loan.dueDate ? thaiDate(loan.dueDate) : 'ไม่ระบุ') + '</div>' +
+        '<div>สถานะ: ' + loanBadge(loan) + '</div>';
+      sp.classList.remove('hidden');
+      sp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      toast(res.message || 'บันทึกการยืมแล้ว', 'success');
+    } catch (e) {
+      if (!isAuthError(e.code)) toast(e.message || 'บันทึกการยืมไม่สำเร็จ', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'บันทึกการยืม';
+    }
+  }
+  function openReturnModal(loanId) {
+    var loan = findLoan(loanId);
+    if (!loan) { toast('ไม่พบรายการยืมนี้', 'error'); return; }
+    if (loan.status !== 'ยืมอยู่') { toast('รายการนี้บันทึกคืนแล้ว', 'warn'); return; }
+    var html =
+      '<div class="modal-overlay" data-return-overlay>' +
+      '<div class="modal modal-sm" role="dialog" aria-modal="true" aria-label="บันทึกคืนอุปกรณ์">' +
+      '<div class="modal-head"><div><div style="margin-bottom:6px">' + loanBadge(loan) + '</div><h3>บันทึกคืนอุปกรณ์</h3><p class="modal-sub">' + esc(loan.id) + ' • ' + esc(loan.emc) + '</p></div>' +
+      '<button class="modal-close" type="button" data-return-close aria-label="ปิด">×</button></div>' +
+      '<div class="modal-body">' +
+      '<div class="info-callout"><b>' + esc(loan.assetName) + '</b><br>ผู้ยืม: ' + esc(loan.borrower) + (loan.dept ? ' • ' + esc(loan.dept) : '') + '<br>สถานที่นำไปใช้: ' + esc(loan.useLocation) + '<br>วันที่ยืม: ' + thaiDate(loan.borrowDate) + (loan.dueDate ? ' • กำหนดคืน: ' + thaiDate(loan.dueDate) : '') + '</div>' +
+      '<form id="returnLoanForm" class="status-form" style="margin-top:14px" novalidate>' +
+      '<div class="status-form-grid">' +
+      '<div class="field"><label for="returnDate">วันที่คืน <span class="req">*</span></label><input id="returnDate" type="date" value="' + todayISO() + '" min="' + esc(loan.borrowDate) + '" required /></div>' +
+      '<div class="field"><label for="returnActor">ผู้รับคืน</label><input id="returnActor" type="text" maxlength="100" value="' + esc(actorName()) + '" /></div>' +
+      '<div class="field span-2"><label for="returnNote">หมายเหตุการคืน</label><textarea id="returnNote" rows="2" maxlength="400" placeholder="เช่น สภาพเรียบร้อย (ไม่บังคับ)"></textarea></div>' +
+      '</div>' +
+      '<div class="form-actions"><button type="submit" id="saveReturnBtn" class="btn btn-primary btn-sm">ยืนยันรับคืน</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-return-close>ยกเลิก</button></div>' +
+      '</form>' +
+      '<div class="row-sub" style="margin-top:8px">เมื่อยืนยัน ระบบจะเปลี่ยนสถานะการยืมเป็น "คืนแล้ว" และคืนสถานะครุภัณฑ์เป็น "ปกติ"</div>' +
+      '</div></div></div>';
+    $('#modalRoot').innerHTML = html;
+    function closeReturn() { $('#modalRoot').innerHTML = ''; }
+    var overlay = $('[data-return-overlay]', $('#modalRoot'));
+    $$('[data-return-close]', $('#modalRoot')).forEach(function (b) { b.addEventListener('click', closeReturn); });
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) closeReturn(); });
+
+    $('#returnLoanForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var returnDate = $('#returnDate').value;
+      var dateEl = $('#returnDate');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(returnDate) || returnDate < loan.borrowDate) {
+        dateEl.classList.add('invalid');
+        dateEl.focus();
+        toast('กรุณาเลือกวันที่คืน (ต้องไม่ก่อนวันที่ยืม)', 'error');
+        return;
+      }
+      dateEl.classList.remove('invalid');
+      var btn = $('#saveReturnBtn');
+      btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
+      try {
+        var res = await api('returnLoan', { id: loan.id, returnDate: returnDate, note: $('#returnNote').value.trim(), actor: $('#returnActor').value.trim() || actorName() });
+        await loadData(false);
+        closeReturn();
+        toast(res.message || 'บันทึกรับคืนแล้ว', 'success');
+      } catch (e) {
+        if (!isAuthError(e.code)) toast(e.message || 'บันทึกการคืนไม่สำเร็จ', 'error');
+        btn.disabled = false; btn.textContent = 'ยืนยันรับคืน';
+      }
+    });
+  }
+
+  // ---------- Delete with login-password confirmation ----------
+  function openDeleteModal(opts) {
+    var html =
+      '<div class="modal-overlay" data-del-overlay>' +
+      '<div class="modal modal-sm" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
+      '<div class="modal-head"><div><div style="margin-bottom:6px"><span class="badge s-danger">ลบรายการ</span></div><h3>' + esc(opts.title) + '</h3><p class="modal-sub">' + esc(opts.subtitle) + '</p></div>' +
+      '<button class="modal-close" type="button" data-del-close aria-label="ปิด">×</button></div>' +
+      '<div class="modal-body">' +
+      '<div class="info-callout">' + opts.infoHtml + '</div>' +
+      '<div class="row-sub" style="margin-top:8px;color:#991b1b">' + esc(opts.warning) + '</div>' +
+      '<form id="deleteConfirmForm" style="margin-top:14px" novalidate>' +
+      '<div class="field"><label for="deleteConfirmPassword">รหัสผ่านเข้าสู่ระบบของคุณ (เพื่อยืนยันตัวตน) <span class="req">*</span></label>' +
+      '<input id="deleteConfirmPassword" type="password" maxlength="100" autocomplete="current-password" placeholder="กรอกรหัสผ่านเข้าสู่ระบบก่อนลบ" required /></div>' +
+      '<p id="deleteConfirmError" class="login-error hidden"></p>' +
+      '<div class="form-actions"><button type="submit" id="deleteConfirmBtn" class="btn btn-danger">' + esc(opts.confirmLabel || 'ยืนยันการลบ') + '</button>' +
+      '<button type="button" class="btn btn-ghost" data-del-close>ยกเลิก</button></div>' +
+      '</form>' +
+      '<div class="row-sub" style="margin-top:8px">การลบไม่สามารถย้อนกลับได้ • ระบบจะตรวจสอบรหัสผ่านทุกครั้งก่อนลบ</div>' +
+      '</div></div></div>';
+    $('#modalRoot').innerHTML = html;
+    function closeDel() { $('#modalRoot').innerHTML = ''; }
+    var overlay = $('[data-del-overlay]', $('#modalRoot'));
+    $$('[data-del-close]', $('#modalRoot')).forEach(function (b) { b.addEventListener('click', closeDel); });
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) closeDel(); });
+    setTimeout(function () { try { $('#deleteConfirmPassword').focus(); } catch (e) {} }, 50);
+
+    $('#deleteConfirmForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var pwdEl = $('#deleteConfirmPassword');
+      var errEl = $('#deleteConfirmError');
+      var btn = $('#deleteConfirmBtn');
+      var pwd = pwdEl.value;
+      if (!pwd) {
+        errEl.textContent = 'กรุณากรอกรหัสผ่านเข้าสู่ระบบเพื่อยืนยันการลบ';
+        errEl.classList.remove('hidden');
+        pwdEl.classList.add('invalid');
+        pwdEl.focus();
+        return;
+      }
+      btn.disabled = true; btn.textContent = 'กำลังตรวจสอบและลบ...';
+      errEl.classList.add('hidden');
+      try {
+        var res = await api(opts.action, Object.assign({ confirmPassword: pwd }, opts.payload));
+        await loadData(false);
+        closeDel();
+        toast(res.message || 'ลบรายการแล้ว', 'success');
+      } catch (e) {
+        if (!isAuthError(e.code)) {
+          errEl.textContent = e.message || 'ลบรายการไม่สำเร็จ';
+          errEl.classList.remove('hidden');
+          if (e.code === 'BAD_CONFIRM') {
+            pwdEl.value = '';
+            pwdEl.classList.add('invalid');
+            pwdEl.focus();
+          }
+        }
+        btn.disabled = false; btn.textContent = opts.confirmLabel || 'ยืนยันการลบ';
+      }
+    });
+  }
+  function openDeleteExpenseModal(id) {
+    var e = null;
+    for (var i = 0; i < state.expenses.length; i++) if (state.expenses[i].id === id) { e = state.expenses[i]; break; }
+    if (!e) { toast('ไม่พบรายการค่าใช้จ่ายนี้', 'error'); return; }
+    var related = state.assets.filter(function (a) { return String(a.expenseRef || '') === id; });
+    var info = '<b>' + esc(e.id) + '</b> • ' + thaiDate(e.datePaid) + '<br>' + esc(e.item) + '<br>ยอดจ่ายจริง ' + fmtMoney(e.amount) + ' บาท' +
+      (e.location ? ' • สถานที่: ' + esc(e.location) : '');
+    if (related.length) {
+      info += '<br><span style="color:#b91c1c">รายการนี้ได้ออกเลข EMC แล้ว ' + related.length + ' รายการ: ' + related.map(function (a) { return esc(a.emc); }).join(', ') +
+        '<br>การลบจะลบครุภัณฑ์เหล่านั้นออกจากทะเบียนด้วย และเลข EMC จะไม่ถูกนำกลับมาใช้</span>';
+    }
+    openDeleteModal({
+      action: 'deleteExpense', payload: { id: id }, title: 'ลบรายการค่าใช้จ่าย',
+      subtitle: e.id + ' • ' + e.item, infoHtml: info,
+      warning: 'ลบถาวรออกจาก Google Sheet • ไฟล์แนบใน Drive จะยังคงอยู่ (ไม่ถูกลบ)',
+      confirmLabel: 'ยืนยันลบรายการ'
+    });
+  }
+  function openDeleteAssetModal(emc) {
+    var a = findAsset(emc);
+    if (!a) { toast('ไม่พบครุภัณฑ์นี้', 'error'); return; }
+    var active = state.loans.some(function (l) { return l.emc === emc && l.status === 'ยืมอยู่'; });
+    if (a.status === 'ยืมอยู่' || active) {
+      toast('ครุภัณฑ์นี้กำลังถูกยืมอยู่ กรุณาบันทึกคืนก่อนลบ', 'error');
+      return;
+    }
+    var info = '<b>' + esc(a.emc) + '</b> • ' + esc(a.name) + '<br>สถานะ: ' + esc(a.status || 'ไม่ระบุ') + ' • สถานที่: ' + esc(a.location || '—');
+    var pastLoans = state.loans.filter(function (l) { return l.emc === emc; }).length;
+    if (pastLoans) info += '<br><span style="color:#92400e">มีประวัติการยืม–คืนของครุภัณฑ์นี้ ' + pastLoans + ' รายการ ซึ่งจะยังคงอยู่ในชีตการยืมครุภัณฑ์</span>';
+    openDeleteModal({
+      action: 'deleteAsset', payload: { emc: emc }, title: 'ลบครุภัณฑ์ออกจากทะเบียน',
+      subtitle: a.emc + ' • ' + a.name, infoHtml: info,
+      warning: 'ลบถาวรออกจากทะเบียนครุภัณฑ์และประวัติสถานะของเลข EMC นี้ • เลข EMC จะไม่ถูกนำกลับมาใช้ • ไฟล์รูป/เอกสารแนบใน Drive จะไม่ถูกลบ',
+      confirmLabel: 'ยืนยันลบครุภัณฑ์'
+    });
+  }
+
+  // ---------- Users (admin) ----------
+  function findUser(username) {
+    for (var i = 0; i < state.users.length; i++) if (state.users[i].username === username) return state.users[i];
+    return null;
+  }
+  function renderUsers() {
+    var body = $('#userBody');
+    if (!body) return;
+    var list = state.users.slice().sort(function (a, b) { return a.username < b.username ? -1 : (a.username > b.username ? 1 : 0); });
+    $('#userCountLabel').textContent = nf0(list.length) + ' บัญชี';
+    body.innerHTML = list.map(function (u) {
+      var rm = ROLE_META[u.role] || { cls: 's-light', label: roleLabel(u.role) };
+      var activeBadge = u.active ? '<span class="badge s-ok">ใช้งาน</span>' : '<span class="badge s-gray">ปิดใช้งาน</span>';
+      return '<tr>' +
+        '<td><div class="row-main">' + esc(u.username) + '</div></td>' +
+        '<td>' + esc(u.displayName || '—') + '</td>' +
+        '<td><span class="badge ' + rm.cls + '">' + esc(rm.label) + '</span></td>' +
+        '<td>' + activeBadge + '</td>' +
+        '<td class="date-cell">' + (u.createdAt ? thaiDate(u.createdAt) : '—') + '</td>' +
+        '<td class="date-cell">' + (u.updatedAt ? thaiDate(u.updatedAt) : '—') + '</td>' +
+        '<td class="nowrap"><button type="button" class="btn btn-mini" data-edit-user="' + esc(u.username) + '">แก้ไข</button> ' +
+        '<button type="button" class="btn btn-mini danger" data-delete-user="' + esc(u.username) + '">ลบ</button></td></tr>';
+    }).join('');
+    $('#userEmpty').classList.toggle('hidden', list.length > 0);
+  }
+  async function handleUserSubmit(ev) {
+    ev.preventDefault();
+    var username = $('#newUsername').value.trim().toLowerCase();
+    var displayName = $('#newDisplayName').value.trim();
+    var password = $('#newPassword').value;
+    var role = $('#newRole').value;
+    var ok = true;
+    function mark(id, cond) { var el = $(id); el.classList.toggle('invalid', !cond); if (!cond) ok = false; }
+    mark('#newUsername', /^[a-z0-9][a-z0-9._-]{2,29}$/.test(username));
+    mark('#newPassword', password.length >= 6 && password.length <= 100);
+    mark('#newRole', !!role);
+    if (!ok) {
+      var first = $('.invalid', $('#userForm'));
+      if (first) first.focus();
+      toast('ชื่อผู้ใช้ต้องเป็น a-z 0-9 . _ - จำนวน 3–30 ตัว และรหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร', 'error');
+      return;
+    }
+    $('#userSuccess').classList.add('hidden');
+    var btn = $('#saveUserBtn');
+    btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
+    try {
+      var res = await api('createUser', { username: username, displayName: displayName, password: password, role: role });
+      $('#newUsername').value = ''; $('#newDisplayName').value = ''; $('#newPassword').value = ''; $('#newRole').value = 'borrow';
+      $$('.invalid', $('#userForm')).forEach(function (el) { el.classList.remove('invalid'); });
+      await loadData(false);
+      var sp = $('#userSuccess');
+      sp.innerHTML = '<strong>✓ เพิ่มผู้ใช้แล้ว • ' + esc(res.user.username) + '</strong>' +
+        '<div>' + esc(res.user.displayName) + ' • สิทธิ์: ' + esc(res.user.roleLabel) + '</div>' +
+        '<div class="row-sub">แจ้งชื่อผู้ใช้และรหัสผ่านให้ผู้ใช้ทางช่องทางส่วนตัว</div>';
+      sp.classList.remove('hidden');
+      sp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      toast(res.message || 'เพิ่มผู้ใช้แล้ว', 'success');
+    } catch (e) {
+      if (!isAuthError(e.code)) toast(e.message || 'เพิ่มผู้ใช้ไม่สำเร็จ', 'error');
+    } finally {
+      btn.disabled = false; btn.textContent = 'เพิ่มผู้ใช้';
+    }
+  }
+  function openEditUserModal(username) {
+    var u = findUser(username);
+    if (!u) { toast('ไม่พบผู้ใช้นี้', 'error'); return; }
+    var roleOpts = ['borrow', 'full', 'admin'].map(function (r) {
+      return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + esc(roleLabel(r)) + '</option>';
+    }).join('');
+    var html =
+      '<div class="modal-overlay" data-edit-user-overlay>' +
+      '<div class="modal modal-sm" role="dialog" aria-modal="true" aria-label="แก้ไขผู้ใช้">' +
+      '<div class="modal-head"><div><h3>แก้ไขผู้ใช้ • ' + esc(u.username) + '</h3><p class="modal-sub">เว้นรหัสผ่านใหม่ว่างไว้หากไม่ต้องการเปลี่ยน</p></div>' +
+      '<button class="modal-close" type="button" data-edit-user-close aria-label="ปิด">×</button></div>' +
+      '<div class="modal-body"><form id="editUserForm" class="status-form" novalidate><div class="status-form-grid">' +
+      '<div class="field span-2"><label for="editDisplayName">ชื่อที่แสดง</label><input id="editDisplayName" type="text" maxlength="100" value="' + esc(u.displayName || '') + '" /></div>' +
+      '<div class="field"><label for="editRole">สิทธิ์การใช้งาน</label><select id="editRole">' + roleOpts + '</select></div>' +
+      '<div class="field"><label for="editActive">สถานะบัญชี</label><select id="editActive"><option value="true"' + (u.active ? ' selected' : '') + '>ใช้งาน</option><option value="false"' + (!u.active ? ' selected' : '') + '>ปิดใช้งาน</option></select></div>' +
+      '<div class="field span-2"><label for="editPassword">รหัสผ่านใหม่ (ไม่บังคับ)</label><input id="editPassword" type="password" maxlength="100" autocomplete="new-password" placeholder="อย่างน้อย 6 ตัวอักษร" /></div>' +
+      '</div><div class="form-actions"><button type="submit" id="saveEditUserBtn" class="btn btn-primary btn-sm">บันทึกการแก้ไข</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-edit-user-close>ยกเลิก</button></div></form></div></div></div>';
+    $('#modalRoot').innerHTML = html;
+    function closeEdit() { $('#modalRoot').innerHTML = ''; }
+    var overlay = $('[data-edit-user-overlay]', $('#modalRoot'));
+    $$('[data-edit-user-close]', $('#modalRoot')).forEach(function (b) { b.addEventListener('click', closeEdit); });
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) closeEdit(); });
+
+    $('#editUserForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var pwd = $('#editPassword').value;
+      if (pwd && (pwd.length < 6 || pwd.length > 100)) {
+        var pe = $('#editPassword'); pe.classList.add('invalid'); pe.focus();
+        toast('รหัสผ่านใหม่ต้องมี 6–100 ตัวอักษร', 'error');
+        return;
+      }
+      var btn = $('#saveEditUserBtn');
+      btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
+      try {
+        var res = await api('updateUser', {
+          username: u.username, displayName: $('#editDisplayName').value.trim(),
+          role: $('#editRole').value, active: $('#editActive').value === 'true', newPassword: pwd
+        });
+        await loadData(false);
+        closeEdit();
+        toast(res.message || 'บันทึกข้อมูลผู้ใช้แล้ว', 'success');
+      } catch (e) {
+        if (!isAuthError(e.code)) toast(e.message || 'บันทึกข้อมูลผู้ใช้ไม่สำเร็จ', 'error');
+        btn.disabled = false; btn.textContent = 'บันทึกการแก้ไข';
+      }
+    });
+  }
+  async function deleteUserFlow(username) {
+    var ok = await confirmDialog({
+      title: 'ลบผู้ใช้ ' + username,
+      message: 'ต้องการลบผู้ใช้นี้ใช่ไหม? เมื่อลบแล้วจะเข้าสู่ระบบด้วยบัญชีนี้ไม่ได้อีก และข้อมูลผู้ใช้จะถูกลบออกจาก Google Sheet',
+      okText: 'ลบผู้ใช้', danger: true
+    });
+    if (!ok) return;
+    try {
+      showLoading(true, 'กำลังลบผู้ใช้...');
+      var res = await api('deleteUser', { username: username });
+      await loadData(false);
+      toast(res.message || 'ลบผู้ใช้แล้ว', 'success');
+    } catch (e) {
+      if (!isAuthError(e.code)) toast(e.message || 'ลบผู้ใช้ไม่สำเร็จ', 'error');
+    } finally { showLoading(false); }
+  }
+
   // ---------- Events ----------
   function bindEvents() {
     // login
@@ -897,17 +1461,10 @@
         (!username ? $('#usernameInput') : $('#passwordInput')).focus();
         return;
       }
-      if (username.toLowerCase() !== LOGIN_USERNAME) {
-        err.textContent = 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง';
-        err.classList.remove('hidden');
-        $('#passwordInput').value = '';
-        $('#passwordInput').focus();
-        return;
-      }
       try {
-        await loginWithPassword(password);
+        await loginWithPassword(username.toLowerCase(), password);
       } catch (e) {
-        err.textContent = isAuthError(e.code) ? 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' : (e.message || 'เข้าสู่ระบบไม่สำเร็จ');
+        err.textContent = isAuthError(e.code) ? (e.message || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง') : (e.message || 'เข้าสู่ระบบไม่สำเร็จ');
         err.classList.remove('hidden');
         $('#passwordInput').value = '';
         $('#passwordInput').focus();
@@ -948,6 +1505,8 @@
       toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
     });
     $('#expenseBody').addEventListener('click', function (ev) {
+      var del = ev.target.closest ? ev.target.closest('[data-delete-expense]') : null;
+      if (del) { openDeleteExpenseModal(del.getAttribute('data-delete-expense')); return; }
       var b = ev.target.closest ? ev.target.closest('[data-issue-emc]') : null;
       if (b) issuePendingEmc(b.getAttribute('data-issue-emc'));
     });
@@ -972,6 +1531,8 @@
       state.assetLimit = PAGE_SIZE; renderAssets();
     });
     $('#assetBody').addEventListener('click', function (ev) {
+      var del = ev.target.closest ? ev.target.closest('[data-delete-asset]') : null;
+      if (del) { openDeleteAssetModal(del.getAttribute('data-delete-asset')); return; }
       var b = ev.target.closest ? ev.target.closest('[data-asset-open]') : null;
       if (b) openAssetModal(b.getAttribute('data-asset-open'));
     });
@@ -1022,6 +1583,44 @@
       });
     }
 
+    // loans
+    $('#loanForm').addEventListener('submit', handleLoanSubmit);
+    $('#resetLoanBtn').addEventListener('click', function () { resetLoanForm(false); });
+    $('#loanEmc').addEventListener('input', renderLoanAssetInfo);
+    $('#loanEmc').addEventListener('change', function () { this.value = this.value.trim().toUpperCase(); renderLoanAssetInfo(); });
+    $('#loanBorrowDate').addEventListener('change', function () {
+      var due = $('#loanDueDate');
+      if (due.value && this.value && due.value < this.value) due.value = this.value;
+    });
+    $('#refreshLoansBtn').addEventListener('click', async function () {
+      await loadData(true, 'กำลังโหลดรายการยืม–คืน...');
+      toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
+    });
+    $('#loanSearch').addEventListener('input', function () { state.loanFilters.search = this.value; renderLoans(); });
+    $('#loanStatusChips').addEventListener('click', function (ev) {
+      var c = ev.target.closest ? ev.target.closest('[data-loan-chip]') : null;
+      if (!c) return;
+      state.loanFilters.status = c.getAttribute('data-loan-chip') || 'all';
+      renderLoans();
+    });
+    $('#loanBody').addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('[data-return-loan]') : null;
+      if (b) openReturnModal(b.getAttribute('data-return-loan'));
+    });
+
+    // users (admin)
+    $('#userForm').addEventListener('submit', handleUserSubmit);
+    $('#refreshUsersBtn').addEventListener('click', async function () {
+      await loadData(true, 'กำลังโหลดรายชื่อผู้ใช้...');
+      toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
+    });
+    $('#userBody').addEventListener('click', function (ev) {
+      var edit = ev.target.closest ? ev.target.closest('[data-edit-user]') : null;
+      if (edit) { openEditUserModal(edit.getAttribute('data-edit-user')); return; }
+      var del = ev.target.closest ? ev.target.closest('[data-delete-user]') : null;
+      if (del) deleteUserFlow(del.getAttribute('data-delete-user'));
+    });
+
     // esc closes modal
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') { if ($('#modalRoot').innerHTML) closeModal(); }
@@ -1041,10 +1640,10 @@
     if (params.get('demo') === '1') {
       // ไม่มีข้อมูลตัวอย่างในหน้านี้ ใช้เฉพาะการโหลดจริงเท่านั้น
     }
-    if (!state.secret) { showLogin(''); return; }
+    if (!state.secret || !state.username) { showLogin(''); return; }
     try {
       showLoading(true, 'กำลังตรวจสอบสิทธิ์...');
-      await loginWithPassword(state.secret);
+      await loginWithPassword(state.username, state.secret);
       showLoading(false);
     } catch (e) {
       showLoading(false);

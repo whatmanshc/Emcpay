@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#16324f" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='4' y='4' width='40' height='40' rx='12' fill='%231e5f8a'/%3E%3Cpath d='M14 17h20M14 24h20M14 31h12' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='33' cy='31' r='6' fill='%23f7b731'/%3E%3C/svg%3E" />
-  <title>ระบบรายรับรายจ่าย • ค่าใช้จ่ายและทะเบียนครุภัณฑ์</title>
+  <title>ระบบรายรับรายจ่าย • ค่าใช้จ่าย ทะเบียนครุภัณฑ์ และยืม–คืน</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -19,7 +19,7 @@
         <svg viewBox="0 0 48 48" width="48" height="48"><rect x="4" y="4" width="40" height="40" rx="12" fill="#1e5f8a"/><path d="M14 17h20M14 24h20M14 31h12" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="33" cy="31" r="6" fill="#f7b731"/><path d="M31 31l1.6 1.6 2.8-3" stroke="#16324f" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </div>
       <h1>ระบบรายรับรายจ่าย</h1>
-      <p class="login-sub">บันทึกค่าใช้จ่ายและทะเบียนครุภัณฑ์ EMC</p>
+      <p class="login-sub">บันทึกค่าใช้จ่าย ทะเบียนครุภัณฑ์ EMC และระบบยืม–คืนอุปกรณ์</p>
       <form id="loginForm" autocomplete="on" novalidate>
         <label for="usernameInput">ชื่อผู้ใช้</label>
         <input id="usernameInput" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50" placeholder="กรอกชื่อผู้ใช้" required />
@@ -28,7 +28,7 @@
         <p id="loginError" class="login-error hidden"></p>
         <button type="submit" id="loginBtn" class="btn btn-primary btn-block">เข้าสู่ระบบ</button>
       </form>
-      <p class="login-hint">สำหรับผู้มีสิทธิ์ใช้งานเท่านั้น กรุณาอย่าแชร์ชื่อผู้ใช้และรหัสผ่าน</p>
+      <p class="login-hint">สำหรับผู้มีสิทธิ์ใช้งานเท่านั้น • ขอชื่อผู้ใช้และรหัสผ่านได้จากผู้ดูแลระบบ</p>
       <p class="login-foot">ข้อมูลเก็บใน Google Sheet ใหม่ • รูปเก็บใน Google Drive • ไม่แก้ไฟล์ต้นฉบับ</p>
     </div>
   </div>
@@ -42,7 +42,7 @@
         </div>
         <div>
           <div class="brand-title">ระบบรายรับรายจ่าย</div>
-          <div class="brand-sub">ค่าใช้จ่าย • ทะเบียนครุภัณฑ์ EMC</div>
+          <div class="brand-sub">ค่าใช้จ่าย • ทะเบียนครุภัณฑ์ EMC • ยืม–คืน</div>
         </div>
       </div>
       <nav class="mainnav" aria-label="เมนูหลัก">
@@ -50,6 +50,8 @@
         <button class="nav-btn" data-page="expense"><span class="nav-ico">＋</span>บันทึกค่าใช้จ่าย</button>
         <button class="nav-btn" data-page="expenses"><span class="nav-ico">☰</span>รายการค่าใช้จ่าย</button>
         <button class="nav-btn" data-page="assets"><span class="nav-ico">◆</span>ทะเบียนครุภัณฑ์</button>
+        <button class="nav-btn" data-page="loans"><span class="nav-ico">⇄</span>ยืม–คืนอุปกรณ์</button>
+        <button class="nav-btn hidden" data-page="admin" id="navAdmin"><span class="nav-ico">⚙</span>ผู้ใช้งาน</button>
       </nav>
       <div class="top-actions">
         <a id="sheetLink" class="ghost-link" href="#" target="_blank" rel="noopener">Google Sheet ↗</a>
@@ -175,6 +177,10 @@
               <div class="field">
                 <label for="fReceipt">เลขที่ใบเสร็จ / สลิป</label>
                 <input id="fReceipt" type="text" placeholder="ไม่บังคับ" maxlength="100" />
+              </div>
+              <div class="field span-2">
+                <label for="fLocation">สถานที่</label>
+                <input id="fLocation" type="text" placeholder="เช่น ห้องศูนย์สื่อ อาคาร 2 หรือชื่อสถานที่จัดซื้อ (ไม่บังคับ)" maxlength="200" />
               </div>
               <div class="field span-2">
                 <label for="fNote">หมายเหตุ</label>
@@ -308,6 +314,180 @@
           </div>
           <div id="assetEmpty" class="empty hidden">ไม่พบครุภัณฑ์ที่ตรงกับตัวกรอง</div>
           <div class="load-more-wrap"><button id="assetLoadMore" class="btn btn-ghost hidden">แสดงเพิ่มเติม</button></div>
+        </div>
+      </section>
+
+      <!-- หน้ายืม–คืนอุปกรณ์ -->
+      <section id="page-loans" class="page">
+        <div class="page-head">
+          <div><h2>ยืม–คืนอุปกรณ์</h2><p>อ้างอิงครุภัณฑ์จากเลขทะเบียน EMC • บันทึกการยืมและรับคืนลง Google Sheet</p></div>
+          <button class="btn btn-white" id="refreshLoansBtn">↻ โหลด / รีเฟรช</button>
+        </div>
+
+        <div class="stats-grid loan-stats">
+          <div class="stat-card">
+            <div class="stat-icon amber">⇄</div>
+            <div><div class="stat-label">กำลังยืมอยู่</div><div class="stat-value" id="loanStatActive">0</div><div class="stat-note">รายการ</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon rose">!</div>
+            <div><div class="stat-label">เกินกำหนดคืน</div><div class="stat-value" id="loanStatOverdue">0</div><div class="stat-note">รายการ</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon teal">✓</div>
+            <div><div class="stat-label">คืนแล้ว</div><div class="stat-value" id="loanStatReturned">0</div><div class="stat-note">รายการ</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon blue">◆</div>
+            <div><div class="stat-label">ครุภัณฑ์พร้อมให้ยืม</div><div class="stat-value" id="loanStatAvailable">0</div><div class="stat-note">รายการ</div></div>
+          </div>
+        </div>
+
+        <div class="form-layout loan-layout">
+          <form id="loanForm" class="card form-card" novalidate>
+            <div class="card-head"><h2>บันทึกการยืมอุปกรณ์</h2><span class="pill-soft">อ้างอิงเลข EMC</span></div>
+            <div id="loanSuccess" class="success-panel hidden"></div>
+            <div class="form-grid">
+              <div class="field span-2">
+                <label for="loanEmc">เลขทะเบียน EMC <span class="req">*</span></label>
+                <input id="loanEmc" type="text" list="loanEmcList" placeholder="พิมพ์หรือเลือก เช่น EMC-N00020" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+                <datalist id="loanEmcList"></datalist>
+                <div id="loanAssetInfo" class="asset-pick">เลือกเลข EMC เพื่อดูชื่ออุปกรณ์และสถานะ</div>
+              </div>
+              <div class="field">
+                <label for="loanBorrower">ชื่อผู้ยืม <span class="req">*</span></label>
+                <input id="loanBorrower" type="text" maxlength="100" placeholder="ชื่อ–นามสกุลผู้ยืม" required />
+              </div>
+              <div class="field">
+                <label for="loanDept">ส่วนงาน / ห้อง</label>
+                <input id="loanDept" type="text" maxlength="100" placeholder="ไม่บังคับ" />
+              </div>
+              <div class="field">
+                <label for="loanPhone">เบอร์โทรติดต่อ</label>
+                <input id="loanPhone" type="tel" maxlength="30" placeholder="ไม่บังคับ" />
+              </div>
+              <div class="field">
+                <label for="loanUseLocation">สถานที่นำไปใช้ <span class="req">*</span></label>
+                <input id="loanUseLocation" type="text" maxlength="200" placeholder="เช่น ห้องประชุม อาคาร 2" required />
+              </div>
+              <div class="field">
+                <label for="loanBorrowDate">วันที่ยืม <span class="req">*</span></label>
+                <input id="loanBorrowDate" type="date" required />
+              </div>
+              <div class="field">
+                <label for="loanDueDate">กำหนดคืน</label>
+                <input id="loanDueDate" type="date" />
+              </div>
+              <div class="field span-2">
+                <label for="loanNote">หมายเหตุ</label>
+                <textarea id="loanNote" rows="2" maxlength="500" placeholder="รายละเอียดเพิ่มเติม เช่น อุปกรณ์เสริมที่ยืมไปด้วย (ไม่บังคับ)"></textarea>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="submit" id="saveLoanBtn" class="btn btn-primary btn-lg">บันทึกการยืม</button>
+              <button type="button" id="resetLoanBtn" class="btn btn-ghost">ล้างฟอร์ม</button>
+            </div>
+          </form>
+
+          <aside class="form-side">
+            <div class="card side-card">
+              <h3>ขั้นตอนการยืม–คืน</h3>
+              <ul class="rule-list">
+                <li><span>1</span> ระบุเลขทะเบียน EMC ของครุภัณฑ์ที่ต้องการยืม</li>
+                <li><span>2</span> กรอกชื่อผู้ยืมและสถานที่นำไปใช้ แล้วบันทึก</li>
+                <li><span>3</span> ระบบเปลี่ยนสถานะเป็น <b>ยืมอยู่</b> และบันทึกประวัติให้อัตโนมัติ</li>
+                <li><span>4</span> เมื่อนำมาคืน กด <b>บันทึกคืน</b> สถานะจะเป็น <b>คืนแล้ว</b> และครุภัณฑ์กลับเป็นปกติ</li>
+              </ul>
+            </div>
+            <div class="card side-card">
+              <h3>ข้อมูลเก็บที่ไหน</h3>
+              <p class="example-text">รายการยืม–คืนทุกครั้งถูกเก็บในแท็บ <code>การยืมครุภัณฑ์</code> ของ Google Sheet ใหม่ และเปลี่ยนสถานะในทะเบียนครุภัณฑ์พร้อมประวัติสถานะ</p>
+            </div>
+          </aside>
+        </div>
+
+        <div class="card table-card loan-list-card">
+          <div class="loan-list-head">
+            <div><h2>รายการยืม–คืน</h2><p id="loanListSub" class="row-sub">—</p></div>
+            <div class="search-box loan-search"><span>⌕</span><input id="loanSearch" type="search" placeholder="ค้นหาผู้ยืม เลข EMC สถานที่..." /></div>
+          </div>
+          <div class="status-chips loan-chips" id="loanStatusChips"></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr>
+                <th>รหัสการยืม</th><th>ครุภัณฑ์ (EMC)</th><th>ผู้ยืม / ติดต่อ</th><th>สถานที่นำไปใช้</th>
+                <th>วันที่ยืม</th><th>กำหนดคืน</th><th>วันที่คืน</th><th>สถานะ</th><th></th>
+              </tr></thead>
+              <tbody id="loanBody"></tbody>
+            </table>
+          </div>
+          <div id="loanEmpty" class="empty hidden">ไม่พบรายการยืม–คืนที่ตรงกับตัวกรอง</div>
+        </div>
+      </section>
+
+      <!-- หน้าผู้ใช้งาน (เฉพาะผู้ดูแลระบบ) -->
+      <section id="page-admin" class="page">
+        <div class="page-head">
+          <div><h2>ผู้ใช้งานและสิทธิ์</h2><p>เพิ่มบัญชีผู้ใช้ กำหนดสิทธิ์ และรีเซ็ตรหัสผ่าน • เก็บข้อมูลใน Google Sheet</p></div>
+          <button class="btn btn-white" id="refreshUsersBtn">↻ โหลด / รีเฟรช</button>
+        </div>
+
+        <div class="form-layout">
+          <form id="userForm" class="card form-card" novalidate>
+            <div class="card-head"><h2>เพิ่มผู้ใช้ใหม่</h2><span class="pill-soft">เฉพาะผู้ดูแลระบบ</span></div>
+            <div id="userSuccess" class="success-panel hidden"></div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="newUsername">ชื่อผู้ใช้ <span class="req">*</span></label>
+                <input id="newUsername" type="text" maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="a-z 0-9 . _ - (3–30 ตัว)" required />
+              </div>
+              <div class="field">
+                <label for="newDisplayName">ชื่อที่แสดง</label>
+                <input id="newDisplayName" type="text" maxlength="100" placeholder="เช่น ครูสมชาย (ไม่บังคับ)" />
+              </div>
+              <div class="field">
+                <label for="newPassword">รหัสผ่าน <span class="req">*</span></label>
+                <input id="newPassword" type="password" maxlength="100" autocomplete="new-password" placeholder="อย่างน้อย 6 ตัวอักษร" required />
+              </div>
+              <div class="field">
+                <label for="newRole">สิทธิ์การใช้งาน <span class="req">*</span></label>
+                <select id="newRole" required>
+                  <option value="borrow">ยืม–คืนอุปกรณ์เท่านั้น</option>
+                  <option value="full">ใช้งานทั้งหมด (ไม่รวมหน้าผู้ใช้)</option>
+                  <option value="admin">ผู้ดูแลระบบ (ทุกสิทธิ์ รวมหน้าผู้ใช้)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="submit" id="saveUserBtn" class="btn btn-primary">เพิ่มผู้ใช้</button>
+            </div>
+          </form>
+
+          <aside class="form-side">
+            <div class="card side-card">
+              <h3>ระดับสิทธิ์</h3>
+              <ul class="rule-list">
+                <li><span>ยืม–คืนเท่านั้น</span> เห็นเฉพาะหน้ายืม–คืนอุปกรณ์ บันทึกยืมและรับคืนได้</li>
+                <li><span>ใช้งานทั้งหมด</span> เห็นค่าใช้จ่าย ทะเบียนครุภัณฑ์ และยืม–คืน แต่ไม่เห็นหน้าผู้ใช้งาน</li>
+                <li><span>ผู้ดูแลระบบ</span> เห็นทุกหน้า รวมถึงเพิ่ม แก้ไข ปิดใช้งาน และลบผู้ใช้</li>
+              </ul>
+            </div>
+            <div class="card side-card">
+              <h3>บัญชีผู้ดูแลหลัก</h3>
+              <p class="example-text">ชื่อผู้ใช้ <code id="primaryAdminName">whatman</code> เป็นบัญชีหลักของระบบ ไม่สามารถลบหรือปิดใช้งานจากหน้านี้ได้ รหัสผ่านของบัญชีหลักเก็บไว้นอกหน้าเว็บสาธารณะ</p>
+            </div>
+          </aside>
+        </div>
+
+        <div class="card table-card admin-table-card">
+          <div class="admin-table-head"><h2>รายชื่อผู้ใช้</h2><span class="pill-soft" id="userCountLabel">0 บัญชี</span></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อที่แสดง</th><th>สิทธิ์</th><th>สถานะ</th><th>สร้างเมื่อ</th><th>แก้ไขล่าสุด</th><th></th></tr></thead>
+              <tbody id="userBody"></tbody>
+            </table>
+          </div>
+          <div id="userEmpty" class="empty hidden">ยังไม่มีผู้ใช้เพิ่มเติม</div>
         </div>
       </section>
     </main>
