@@ -19,6 +19,15 @@
     'รอตรวจสอบ': { cls: 's-purple', color: '#8b5cf6' },
     'จำหน่ายแล้ว': { cls: 's-gray', color: '#9ca3af' }
   };
+  var TV_STATUS_META = {
+    'ใช้งาน': { cls: 's-ok', color: '#16a34a' },
+    'ส่งซ่อม': { cls: 's-orange', color: '#f97316' },
+    'สำรอง/สต๊อก': { cls: 's-warn', color: '#eab308' },
+    'จำหน่ายออก': { cls: 's-gray', color: '#9ca3af' },
+    'สูญหาย': { cls: 's-danger', color: '#dc2626' },
+    'รอตรวจสอบ': { cls: 's-purple', color: '#8b5cf6' }
+  };
+  var TV_STATUS_FALLBACK = ['ใช้งาน', 'ส่งซ่อม', 'สำรอง/สต๊อก', 'จำหน่ายออก', 'สูญหาย', 'รอตรวจสอบ'];
   var PAGE_SIZE = 25;
 
   var state = {
@@ -27,6 +36,9 @@
     me: null,
     expenses: [], assets: [], history: [], categories: [], plans: [], statuses: [], meta: {},
     loans: [], users: [],
+    tvItems: [], tvHistory: [], tvStatuses: TV_STATUS_FALLBACK.slice(), tvBuildings: [],
+    tvFilters: { search: '', building: '', status: '', location: '', brand: '' },
+    tvLimit: PAGE_SIZE,
     loanFilters: { status: 'all', search: '' },
     dashYear: 'all',
     expFilters: { search: '', year: '', category: '', plan: '', emc: '' },
@@ -36,6 +48,7 @@
     slipFile: null,
     slipPreviewUrl: '',
     currentAsset: '',
+    currentTv: '',
     modalFlash: ''
   };
 
@@ -162,6 +175,7 @@
   function closeModal() {
     $('#modalRoot').innerHTML = '';
     state.currentAsset = '';
+    state.currentTv = '';
   }
   function confirmDialog(opts) {
     return new Promise(function (resolve) {
@@ -203,6 +217,9 @@
     state.me = null;
     state.expenses = []; state.assets = []; state.history = []; state.categories = []; state.plans = []; state.statuses = [];
     state.loans = []; state.users = [];
+    state.tvItems = []; state.tvHistory = []; state.tvStatuses = TV_STATUS_FALLBACK.slice(); state.tvBuildings = [];
+    state.tvFilters = { search: '', building: '', status: '', location: '', brand: '' };
+    state.tvLimit = PAGE_SIZE;
     sessionStorage.removeItem('rrj_secret');
     sessionStorage.removeItem('rrj_user');
     closeModal();
@@ -238,6 +255,10 @@
     state.meta = d.meta || {};
     state.loans = d.loans || [];
     state.users = d.users || [];
+    state.tvItems = d.tvItems || [];
+    state.tvHistory = d.tvHistory || [];
+    state.tvStatuses = (state.meta && state.meta.tvStatuses) || TV_STATUS_FALLBACK.slice();
+    state.tvBuildings = (state.meta && state.meta.tvBuildings) || [];
     applyRoleUI();
   }
 
@@ -270,6 +291,8 @@
     updateEmcPreview();
     populateLoanDatalist();
     state.loanFilters = { status: 'all', search: '' };
+    state.tvFilters = { search: '', building: '', status: '', location: '', brand: '' };
+    state.tvLimit = PAGE_SIZE;
     if ($('#expSuccess')) $('#expSuccess').classList.add('hidden');
     if ($('#userSuccess')) $('#userSuccess').classList.add('hidden');
     resetLoanForm();
@@ -320,6 +343,21 @@
     state.assetFilters.status = setOptions($('#assetStatusFilter'), state.statuses.map(function (s) { return { value: s, label: s }; }), 'ทุกสถานะ');
     var depts = Array.from(new Set(state.assets.map(function (a) { return a.dept || 'ไม่ระบุ'; }))).sort();
     state.assetFilters.dept = setOptions($('#assetDeptFilter'), depts.map(function (d) { return { value: d, label: d }; }), 'ทุกส่วนงาน');
+
+    populateTvFilterOptions();
+  }
+  function populateTvFilterOptions() {
+    var tvStatuses = state.tvStatuses && state.tvStatuses.length ? state.tvStatuses : TV_STATUS_FALLBACK;
+    state.tvFilters.status = setOptions($('#tvStatusFilter'), tvStatuses.map(function (s) { return { value: s, label: s }; }), 'ทุกสถานะ');
+    var tvBuildings = state.tvBuildings.slice();
+    state.tvItems.forEach(function (t) { if (t.building && tvBuildings.indexOf(t.building) < 0) tvBuildings.push(t.building); });
+    var tvBuildingItems = tvBuildings.map(function (b) { return { value: b, label: b }; });
+    if (state.tvItems.some(function (t) { return !t.building; })) tvBuildingItems.push({ value: '__blank__', label: 'ไม่ระบุอาคาร' });
+    state.tvFilters.building = setOptions($('#tvBuildingFilter'), tvBuildingItems, 'ทุกอาคาร');
+    var tvLocations = Array.from(new Set(state.tvItems.map(function (t) { return t.location || ''; }).filter(Boolean))).sort(function (a, b) { return a.localeCompare(b, 'th'); });
+    state.tvFilters.location = setOptions($('#tvLocationFilter'), tvLocations.map(function (x) { return { value: x, label: x }; }), 'ทุกสถานที่');
+    var tvBrands = Array.from(new Set(state.tvItems.map(function (t) { return t.brand || ''; }).filter(Boolean))).sort(function (a, b) { return a.localeCompare(b, 'th'); });
+    state.tvFilters.brand = setOptions($('#tvBrandFilter'), tvBrands.map(function (x) { return { value: x, label: x }; }), 'ทุกรุ่น / ยี่ห้อ');
   }
   function populateLoanDatalist() {
     var list = $('#loanEmcList');
@@ -331,12 +369,13 @@
 
   // ---------- Navigation ----------
   function showPage(name) {
-    if (!canFull() && ['dashboard', 'expense', 'expenses', 'assets', 'admin'].indexOf(name) >= 0) name = 'loans';
+    if (!canFull() && ['dashboard', 'expense', 'expenses', 'assets', 'tv', 'admin'].indexOf(name) >= 0) name = 'loans';
     if (name === 'admin' && !isAdmin()) name = 'dashboard';
     $$('.page').forEach(function (p) { p.classList.toggle('active', p.id === 'page-' + name); });
     $$('.nav-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-page') === name); });
     try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
     if (name === 'dashboard') renderDashboard();
+    if (name === 'tv') { populateTvFilterOptions(); renderTv(); }
     if (name === 'loans') { renderLoans(); populateLoanDatalist(); }
     if (name === 'admin') renderUsers();
   }
@@ -346,6 +385,8 @@
       renderDashboard();
       renderExpenses();
       renderAssets();
+      populateTvFilterOptions();
+      renderTv();
     }
     renderLoans();
     if (isAdmin()) renderUsers();
@@ -810,6 +851,237 @@
         showLoading(false);
         if (!isAuthError(e.code)) toast(e.message || 'อัปโหลดรูปไม่สำเร็จ', 'error');
       }
+    });
+  }
+
+  // ---------- TV Registry ----------
+  function tvStatusBadge(st) {
+    var meta = TV_STATUS_META[st] || { cls: 's-light' };
+    return '<span class="badge ' + meta.cls + '">' + esc(st || 'ไม่ระบุ') + '</span>';
+  }
+  function findTv(code) {
+    var target = String(code || '').toUpperCase();
+    for (var i = 0; i < state.tvItems.length; i++) if (String(state.tvItems[i].tv || '').toUpperCase() === target) return state.tvItems[i];
+    return null;
+  }
+  function filteredTvItems() {
+    var f = state.tvFilters;
+    var q = (f.search || '').trim().toLowerCase();
+    return state.tvItems.filter(function (t) {
+      if (f.building === '__blank__') { if (t.building) return false; }
+      else if (f.building && (t.building || '') !== f.building) return false;
+      if (f.status && t.status !== f.status) return false;
+      if (f.location && (t.location || '') !== f.location) return false;
+      if (f.brand && (t.brand || '') !== f.brand) return false;
+      if (q) {
+        var hay = [t.tv, t.room, t.building, t.location, t.brand, t.status, t.remark, t.startOriginal, t.endOriginal].join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+  }
+  function renderTvSummary() {
+    var wrap = $('#tvStatusSummary');
+    if (!wrap) return;
+    var statuses = state.tvStatuses && state.tvStatuses.length ? state.tvStatuses : TV_STATUS_FALLBACK;
+    var counts = {};
+    state.tvItems.forEach(function (t) { counts[t.status] = (counts[t.status] || 0) + 1; });
+    var html = '<button type="button" class="tv-stat-card' + (!state.tvFilters.status ? ' active' : '') + '" data-tv-status-pick="" style="border-top-color:#1e5f8a">' +
+      '<span class="tv-stat-label">ทั้งหมด</span><span class="tv-stat-value">' + nf0(state.tvItems.length) + '</span><span class="tv-stat-note">เครื่องในทะเบียน</span></button>';
+    statuses.forEach(function (s) {
+      var meta = TV_STATUS_META[s] || { color: '#94a3b8' };
+      html += '<button type="button" class="tv-stat-card' + (state.tvFilters.status === s ? ' active' : '') + '" data-tv-status-pick="' + esc(s) + '" style="border-top-color:' + meta.color + '">' +
+        '<span class="tv-stat-label"><span class="legend-dot" style="background:' + meta.color + '"></span>' + esc(s) + '</span>' +
+        '<span class="tv-stat-value">' + nf0(counts[s] || 0) + '</span><span class="tv-stat-note">เครื่อง</span></button>';
+    });
+    wrap.innerHTML = html;
+
+    // สรุปแยกอาคาร
+    var groups = {};
+    state.tvItems.forEach(function (t) {
+      var key = t.building || '__blank__';
+      if (!groups[key]) groups[key] = { total: 0, byStatus: {} };
+      groups[key].total++;
+      groups[key].byStatus[t.status] = (groups[key].byStatus[t.status] || 0) + 1;
+    });
+    var order = state.tvBuildings.slice();
+    Object.keys(groups).forEach(function (k) { if (k !== '__blank__' && order.indexOf(k) < 0) order.push(k); });
+    if (groups.__blank__) order.push('__blank__');
+    var total = state.tvItems.length || 1;
+    var bHtml = order.filter(function (k) { return groups[k]; }).map(function (k) {
+      var g = groups[k];
+      var label = k === '__blank__' ? 'ไม่ระบุอาคาร' : k;
+      var pct = Math.max(2, Math.round(g.total / total * 100));
+      var parts = statuses.filter(function (s) { return g.byStatus[s]; }).map(function (s) {
+        var meta = TV_STATUS_META[s] || { color: '#94a3b8' };
+        return '<span class="tv-bstat"><span class="legend-dot" style="background:' + meta.color + '"></span>' + esc(s) + ' <b>' + nf0(g.byStatus[s]) + '</b></span>';
+      }).join('');
+      return '<button type="button" class="tv-building-row' + (state.tvFilters.building === k ? ' active' : '') + '" data-tv-building-pick="' + esc(k) + '">' +
+        '<div class="tv-building-top"><span class="tv-building-name">' + esc(label) + '</span><span class="tv-building-total">' + nf0(g.total) + ' เครื่อง</span></div>' +
+        '<div class="tv-building-track"><span style="width:' + pct + '%"></span></div>' +
+        '<div class="tv-building-parts">' + parts + '</div></button>';
+    }).join('');
+    $('#tvBuildingSummary').innerHTML = bHtml || '<div class="cell-muted">ยังไม่มีข้อมูล</div>';
+    var buildingCount = order.filter(function (k) { return k !== '__blank__' && groups[k]; }).length;
+    $('#tvBuildingCountLabel').textContent = nf0(buildingCount) + ' อาคาร • ' + nf0(state.tvItems.length) + ' เครื่อง';
+  }
+
+  function tvHistoryHtml(h) {
+    var actionCls = h.action === 'ลบ' ? 's-danger' : (h.action === 'เพิ่ม' ? 's-ok' : (h.action === 'นำเข้า' ? 's-light' : 's-warn'));
+    var change = '';
+    if (h.from || h.to) {
+      change = '<div class="tl-note tv-hist-change">' +
+        (h.from ? '<span class="tv-hist-old">' + esc(h.from) + '</span>' : '') +
+        (h.from && h.to ? ' → ' : '') +
+        (h.to ? '<span class="tv-hist-new">' + esc(h.to) + '</span>' : '') + '</div>';
+    }
+    return '<div class="tl-item"><div class="tl-top"><span class="tl-date">' + thaiDate(h.at) + '</span>' +
+      '<span class="badge ' + actionCls + '">' + esc(h.action) + '</span>' +
+      (h.detail ? '<span class="tv-hist-detail">' + esc(h.detail) + '</span>' : '') + '</div>' +
+      change + (h.actor ? '<div class="tl-actor">โดย ' + esc(h.actor) + '</div>' : '') + '</div>';
+  }
+
+  function renderTv() {
+    var body = $('#tvBody');
+    if (!body) return;
+    var ready = !!(state.meta && state.meta.tvReady);
+    $('#tvSetupNotice').classList.toggle('hidden', ready);
+    var sl = $('#tvSheetLink');
+    if (sl) {
+      var url = (state.meta && state.meta.tvSheetUrl) || '';
+      sl.href = url || '#';
+      sl.classList.toggle('hidden', !url);
+    }
+    var f = state.tvFilters;
+    if ($('#tvSearch').value !== f.search) $('#tvSearch').value = f.search;
+    if ($('#tvBuildingFilter').value !== f.building) $('#tvBuildingFilter').value = f.building;
+    if ($('#tvStatusFilter').value !== f.status) $('#tvStatusFilter').value = f.status;
+    if ($('#tvLocationFilter').value !== f.location) $('#tvLocationFilter').value = f.location;
+    if ($('#tvBrandFilter').value !== f.brand) $('#tvBrandFilter').value = f.brand;
+
+    renderTvSummary();
+    var list = filteredTvItems();
+    $('#tvListSub').textContent = ready ? 'แสดง ' + nf0(list.length) + ' จากทั้งหมด ' + nf0(state.tvItems.length) + ' เครื่อง' : 'ยังไม่มีข้อมูลทะเบียน TV';
+    var rows = list.slice(0, state.tvLimit).map(function (t) {
+      return '<tr>' +
+        '<td class="nowrap"><span class="emc-tag tv-code-tag">' + esc(t.tv) + '</span></td>' +
+        '<td>' + (t.room ? esc(t.room) : '<span class="cell-muted">—</span>') + '</td>' +
+        '<td>' + esc(t.building || 'ไม่ระบุอาคาร') + '</td>' +
+        '<td>' + (t.location ? esc(t.location) : '<span class="cell-muted">—</span>') + '</td>' +
+        '<td>' + (t.brand ? esc(t.brand) : '<span class="cell-muted">—</span>') + '</td>' +
+        '<td>' + tvStatusBadge(t.status) + '</td>' +
+        '<td class="nowrap"><button type="button" class="btn btn-mini" data-tv-open="' + esc(t.tv) + '">ดู / แก้ไข</button> ' +
+        '<button type="button" class="btn btn-mini danger" data-delete-tv="' + esc(t.tv) + '" aria-label="ลบครุภัณฑ์ TV ' + esc(t.tv) + '">ลบ</button></td></tr>';
+    }).join('');
+    body.innerHTML = rows;
+    var empty = $('#tvEmpty');
+    empty.classList.toggle('hidden', list.length > 0);
+    empty.textContent = ready ? 'ไม่พบครุภัณฑ์ TV ที่ตรงกับตัวกรอง' : 'ยังไม่มีข้อมูลทะเบียน TV กรุณาให้ผู้ดูแลระบบเปิดใช้งานก่อน';
+    $('#tvLoadMore').classList.toggle('hidden', list.length <= state.tvLimit);
+  }
+
+  function openTvModal(code, flash) {
+    var isNew = !code;
+    var t = isNew ? {
+      tv: '', room: '', building: '', location: '', brand: '', startOriginal: '', startDate: '',
+      endOriginal: '', endDate: '', status: 'ใช้งาน', remark: '', addedAt: '', updatedAt: '', updatedBy: ''
+    } : findTv(code);
+    if (!isNew && !t) { toast('ไม่พบรายการครุภัณฑ์ TV นี้', 'error'); return; }
+    state.currentTv = isNew ? '' : t.tv;
+    state.modalFlash = flash || '';
+
+    var previewCode = isNew ? ((state.meta && state.meta.nextTv) || 'รันอัตโนมัติ') : t.tv;
+    var statuses = state.tvStatuses && state.tvStatuses.length ? state.tvStatuses : TV_STATUS_FALLBACK;
+    var statusOptions = statuses.map(function (s) {
+      return '<option value="' + esc(s) + '"' + (s === t.status ? ' selected' : '') + '>' + esc(s) + '</option>';
+    }).join('');
+    var buildings = state.tvBuildings.slice();
+    if (t.building && buildings.indexOf(t.building) < 0) buildings.push(t.building);
+    var buildingOptions = buildings.map(function (b) { return '<option value="' + esc(b) + '"></option>'; }).join('');
+    var hist = isNew ? [] : state.tvHistory.filter(function (h) { return h.tv === t.tv; }).slice().reverse();
+    var histHtml = hist.length ? hist.map(tvHistoryHtml).join('') : '<div class="cell-muted">ยังไม่มีประวัติ</div>';
+    var codeBlock = isNew
+      ? '<div class="field"><label>รหัส TV</label><div class="tv-code-preview">' + esc(previewCode) + '</div><div class="row-sub">ระบบจะรันรหัสให้อัตโนมัติและไม่นำรหัสเดิมกลับมาใช้</div></div>'
+      : '<div class="field"><label>รหัส TV (แก้ไขไม่ได้)</label><div class="tv-code-preview">' + esc(t.tv) + '</div></div>';
+
+    var html =
+      '<div class="modal-overlay" data-tv-overlay>' +
+      '<div class="modal tv-modal" role="dialog" aria-modal="true" aria-label="' + (isNew ? 'เพิ่มครุภัณฑ์ TV ใหม่' : 'รายละเอียดครุภัณฑ์ TV ' + esc(t.tv)) + '">' +
+      '<div class="modal-head"><div>' + (isNew ? '<div style="margin-bottom:6px"><span class="badge s-ok">เพิ่มครุภัณฑ์ TV</span></div>' : '<div style="margin-bottom:6px">' + tvStatusBadge(t.status) + '</div>') +
+      '<h3>' + (isNew ? 'เพิ่มเครื่องใหม่' : esc(t.tv)) + (t.brand ? ' • ' + esc(t.brand) : '') + '</h3>' +
+      '<p class="modal-sub">' + (isNew ? 'รหัสที่จะได้: ' + esc(previewCode) : 'ทะเบียนครุภัณฑ์ TV • นำเข้าจากชีต รวม') + '</p></div>' +
+      '<button class="modal-close" type="button" data-close-tv-modal aria-label="ปิด">×</button></div>' +
+      '<div class="modal-body">' +
+      (state.modalFlash ? '<div class="flash">' + esc(state.modalFlash) + '</div>' : '') +
+      '<div class="modal-section"><h4>ข้อมูลครุภัณฑ์ TV</h4>' +
+      '<form id="tvEditForm" class="tv-edit-form" novalidate>' +
+      '<div class="tv-edit-grid">' +
+      codeBlock +
+      '<div class="field"><label for="tvEditStatus">สถานะ <span class="req">*</span></label><select id="tvEditStatus">' + statusOptions + '</select></div>' +
+      '<div class="field"><label for="tvEditRoom">เลขห้อง</label><input id="tvEditRoom" type="text" maxlength="80" value="' + esc(t.room || '') + '" placeholder="เช่น B2-03-02" /></div>' +
+      '<div class="field"><label for="tvEditBuilding">อาคาร</label><input id="tvEditBuilding" type="text" maxlength="120" list="tvBuildingListModal" value="' + esc(t.building || '') + '" placeholder="เลือกหรือพิมพ์ชื่ออาคาร" /><datalist id="tvBuildingListModal">' + buildingOptions + '</datalist></div>' +
+      '<div class="field"><label for="tvEditLocation">สถานที่</label><input id="tvEditLocation" type="text" maxlength="200" value="' + esc(t.location || '') + '" placeholder="เช่น ห้องเรียน ม.1/1" /></div>' +
+      '<div class="field"><label for="tvEditBrand">รุ่น / ยี่ห้อ</label><input id="tvEditBrand" type="text" maxlength="300" value="' + esc(t.brand || '') + '" placeholder="เช่น LG 55UK6320PTE (55 นิ้ว)" /></div>' +
+      '<div class="field"><label for="tvEditStartOriginal">วันที่เริ่มใช้ (ข้อมูลเดิม)</label><input id="tvEditStartOriginal" type="text" maxlength="160" value="' + esc(t.startOriginal || '') + '" placeholder="ตามที่ปรากฏในต้นฉบับ" /></div>' +
+      '<div class="field"><label for="tvEditStartDate">วันที่เริ่มใช้ (มาตรฐาน)</label><input id="tvEditStartDate" type="date" value="' + esc(t.startDate || '') + '" /></div>' +
+      '<div class="field"><label for="tvEditEndOriginal">วันที่สิ้นสุด / จำหน่าย (ข้อมูลเดิม)</label><input id="tvEditEndOriginal" type="text" maxlength="200" value="' + esc(t.endOriginal || '') + '" placeholder="เช่น จำหน่าย (25/10/65)" /></div>' +
+      '<div class="field"><label for="tvEditEndDate">วันที่สิ้นสุด (มาตรฐาน)</label><input id="tvEditEndDate" type="date" value="' + esc(t.endDate || '') + '" /></div>' +
+      '<div class="field full"><label for="tvEditRemark">หมายเหตุ</label><textarea id="tvEditRemark" rows="3" maxlength="1000" placeholder="รายละเอียดการซ่อม การย้าย หรือหมายเหตุอื่น ๆ">' + esc(t.remark || '') + '</textarea></div>' +
+      '</div>' +
+      '<div class="form-actions tv-edit-actions"><button type="submit" id="tvSaveTvBtn" class="btn btn-primary">' + (isNew ? 'เพิ่มครุภัณฑ์ TV' : 'บันทึกการแก้ไข') + '</button>' +
+      '<button type="button" class="btn btn-ghost" data-close-tv-modal>ยกเลิก</button>' +
+      (!isNew ? '<button type="button" class="btn btn-danger btn-sm" id="tvDeleteFromModal">ลบครุภัณฑ์นี้</button>' : '') +
+      '</div></form></div>' +
+      (!isNew ? '<div class="modal-section"><h4>ประวัติการแก้ไข</h4><div class="timeline">' + histHtml + '</div></div>' : '') +
+      '</div></div></div>';
+    $('#modalRoot').innerHTML = html;
+    var overlay = $('[data-tv-overlay]', $('#modalRoot'));
+    $$('[data-close-tv-modal]', $('#modalRoot')).forEach(function (b) { b.addEventListener('click', closeModal); });
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) closeModal(); });
+
+    $('#tvEditForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var payload = {
+        room: $('#tvEditRoom').value.trim(), building: $('#tvEditBuilding').value.trim(),
+        location: $('#tvEditLocation').value.trim(), brand: $('#tvEditBrand').value.trim(),
+        startOriginal: $('#tvEditStartOriginal').value.trim(), startDate: $('#tvEditStartDate').value,
+        endOriginal: $('#tvEditEndOriginal').value.trim(), endDate: $('#tvEditEndDate').value,
+        status: $('#tvEditStatus').value, remark: $('#tvEditRemark').value.trim()
+      };
+      var btn = $('#tvSaveTvBtn');
+      btn.disabled = true; btn.textContent = isNew ? 'กำลังเพิ่ม...' : 'กำลังบันทึก...';
+      try {
+        var res = isNew ? await api('createTv', payload) : await api('updateTv', Object.assign({ tv: t.tv }, payload));
+        await loadData(false);
+        var savedCode = (res.tv && res.tv.tv) || (isNew ? '' : t.tv);
+        if (savedCode) {
+          toast(res.message || 'บันทึกแล้ว', 'success');
+          openTvModal(savedCode, res.message || 'บันทึกแล้ว');
+        } else {
+          closeModal();
+          toast(res.message || 'บันทึกแล้ว', 'success');
+        }
+      } catch (e) {
+        if (!isAuthError(e.code)) toast(e.message || 'บันทึกข้อมูลไม่สำเร็จ', 'error');
+        btn.disabled = false; btn.textContent = isNew ? 'เพิ่มครุภัณฑ์ TV' : 'บันทึกการแก้ไข';
+      }
+    });
+    var fromModal = $('#tvDeleteFromModal');
+    if (fromModal) fromModal.addEventListener('click', function () { openDeleteTvModal(t.tv); });
+  }
+
+  function openDeleteTvModal(code) {
+    var t = findTv(code);
+    if (!t) { toast('ไม่พบครุภัณฑ์ TV นี้', 'error'); return; }
+    var info = '<b>' + esc(t.tv) + '</b> • ' + esc(t.brand || 'ไม่ระบุรุ่น / ยี่ห้อ') +
+      '<br>สถานะ: ' + tvStatusBadge(t.status) + ' • อาคาร: ' + esc(t.building || 'ไม่ระบุอาคาร') + ' • สถานที่: ' + esc(t.location || '—') +
+      '<br><span style="color:#92400e">ข้อมูลเดิมจะถูกคัดลอกเก็บไว้ในแท็บ “รายการที่ลบ TV” ใน Google Sheet ทะเบียนครุภัณฑ์ TV</span>';
+    openDeleteModal({
+      action: 'deleteTv', payload: { tv: t.tv }, title: 'ลบครุภัณฑ์ TV ออกจากทะเบียน',
+      subtitle: t.tv + ' • ' + (t.brand || 'ไม่ระบุรุ่น'),
+      infoHtml: info,
+      warning: 'ลบออกจากรายการหลัก • เก็บสำเนาข้อมูลเดิมไว้ในรายการที่ลบ TV • รหัส TV นี้จะไม่ถูกนำกลับมาใช้',
+      confirmLabel: 'ยืนยันลบครุภัณฑ์ TV'
     });
   }
 
@@ -1606,6 +1878,41 @@
     $('#loanBody').addEventListener('click', function (ev) {
       var b = ev.target.closest ? ev.target.closest('[data-return-loan]') : null;
       if (b) openReturnModal(b.getAttribute('data-return-loan'));
+    });
+
+    // TV registry
+    $('#addTvBtn').addEventListener('click', function () { openTvModal(null); });
+    $('#refreshTvBtn').addEventListener('click', async function () {
+      await loadData(true, 'กำลังโหลดทะเบียน TV...');
+      toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
+    });
+    $('#tvSearch').addEventListener('input', function () { state.tvFilters.search = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
+    $('#tvBuildingFilter').addEventListener('change', function () { state.tvFilters.building = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
+    $('#tvStatusFilter').addEventListener('change', function () { state.tvFilters.status = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
+    $('#tvLocationFilter').addEventListener('change', function () { state.tvFilters.location = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
+    $('#tvBrandFilter').addEventListener('change', function () { state.tvFilters.brand = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
+    $('#clearTvFilters').addEventListener('click', function () {
+      state.tvFilters = { search: '', building: '', status: '', location: '', brand: '' };
+      state.tvLimit = PAGE_SIZE; renderTv();
+    });
+    $('#tvLoadMore').addEventListener('click', function () { state.tvLimit += PAGE_SIZE; renderTv(); });
+    $('#tvStatusSummary').addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('[data-tv-status-pick]') : null;
+      if (!b) return;
+      state.tvFilters.status = b.getAttribute('data-tv-status-pick') || '';
+      state.tvLimit = PAGE_SIZE; renderTv();
+    });
+    $('#tvBuildingSummary').addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('[data-tv-building-pick]') : null;
+      if (!b) return;
+      state.tvFilters.building = b.getAttribute('data-tv-building-pick') || '';
+      state.tvLimit = PAGE_SIZE; renderTv();
+    });
+    $('#tvBody').addEventListener('click', function (ev) {
+      var del = ev.target.closest ? ev.target.closest('[data-delete-tv]') : null;
+      if (del) { openDeleteTvModal(del.getAttribute('data-delete-tv')); return; }
+      var open = ev.target.closest ? ev.target.closest('[data-tv-open]') : null;
+      if (open) openTvModal(open.getAttribute('data-tv-open'));
     });
 
     // users (admin)

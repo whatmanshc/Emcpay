@@ -584,3 +584,68 @@ code { background: #eef3f9; padding: 1px 6px; border-radius: 5px; font-size: 13p
   .stats-grid { grid-template-columns: 1fr; }
   .top-actions .recorder-chip { max-width: 115px; }
 }
+
+/* ---------- ทะเบียน TV ---------- */
+.page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tv-summary-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.tv-stat-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  text-align: left; background: #fff; border: 1px solid var(--line); border-top: 4px solid #1e5f8a;
+  border-radius: 13px; padding: 11px 13px 10px; box-shadow: var(--shadow-sm);
+  transition: box-shadow .15s, transform .1s, border-color .15s;
+}
+.tv-stat-card:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
+.tv-stat-card.active { border-color: var(--blue-2); box-shadow: 0 0 0 3px rgba(47,128,184,.13); background: #f8fcff; }
+.tv-stat-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #475569; font-weight: 600; }
+.tv-stat-value { font-size: 24px; line-height: 1.2; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
+.tv-stat-note { font-size: 11px; color: var(--muted-2); }
+.tv-summary-grid .legend-dot, .tv-building-summary .legend-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; display: inline-block; }
+.tv-building-card { margin-bottom: 14px; padding: 18px 20px; }
+.tv-building-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.tv-building-row {
+  display: flex; flex-direction: column; gap: 6px; text-align: left;
+  border: 1px solid var(--line); background: #fbfdff; border-radius: 12px; padding: 10px 13px;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.tv-building-row:hover { border-color: var(--blue-2); background: #f4faff; }
+.tv-building-row.active { border-color: var(--navy); box-shadow: 0 0 0 2px rgba(22,50,79,.1); background: #f4f9fd; }
+.tv-building-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tv-building-name { font-weight: 600; font-size: 13.5px; color: var(--navy); }
+.tv-building-total { font-size: 12px; color: var(--muted); white-space: nowrap; font-weight: 600; }
+.tv-building-track { height: 6px; border-radius: 999px; background: #e8eef5; overflow: hidden; }
+.tv-building-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #1e5f8a, #2f80b8); }
+.tv-building-parts { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 11.5px; color: #475569; }
+.tv-bstat { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.tv-bstat b { color: var(--navy); }
+.tv-filter-grid { grid-template-columns: 2.2fr repeat(4, minmax(120px, 1fr)) auto; }
+.tv-list-sub { margin: -4px 2px 10px; }
+.tv-code-tag { font-size: 12px; }
+.tv-modal { width: min(880px, 100%); }
+.tv-modal .timeline { max-height: 320px; }
+.tv-edit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+.tv-edit-grid .field.full { grid-column: 1 / -1; }
+.tv-edit-grid .field label { font-size: 12.5px; }
+.tv-edit-grid .field input, .tv-edit-grid .field select, .tv-edit-grid .field textarea { background: #fff; }
+.tv-code-preview { display: inline-flex; align-items: center; min-height: 42px; font-family: Consolas, 'Courier New', monospace; font-weight: 700; font-size: 14px; color: #164e75; background: #e8f3fb; border: 1px solid #cfe4f5; border-radius: 10px; padding: 8px 12px; }
+.tv-edit-actions { flex-wrap: wrap; }
+.tv-edit-actions #tvDeleteFromModal { margin-left: auto; }
+.timeline .tv-hist-detail { color: #64748b; }
+.tv-hist-change { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tv-hist-old { color: #991b1b; background: #fef2f2; border-radius: 5px; padding: 0 5px; text-decoration: line-through; word-break: break-word; }
+.tv-hist-new { color: #166534; background: #f0fdf4; border-radius: 5px; padding: 0 5px; word-break: break-word; }
+#tvSetupNotice { margin-bottom: 14px; background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
+@media (max-width: 1080px) {
+  .tv-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .tv-filter-grid { grid-template-columns: 1fr 1fr 1fr; }
+}
+@media (max-width: 760px) {
+  .page-actions { width: 100%; }
+  .page-actions .btn { flex: 1 1 auto; }
+  .tv-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tv-filter-grid { grid-template-columns: 1fr 1fr; }
+  .tv-building-card { padding: 16px 15px; }
+  .tv-building-summary { grid-template-columns: 1fr; }
+  .tv-edit-grid { grid-template-columns: 1fr; }
+  .tv-edit-grid .field.full { grid-column: 1; }
+  .tv-edit-actions #tvDeleteFromModal { margin-left: 0; }
+}
