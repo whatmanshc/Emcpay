@@ -140,7 +140,7 @@ code { background: #eef3f9; padding: 1px 6px; border-radius: 5px; font-size: 13p
   border-radius: 999px;
   padding: 5px 12px;
   font-size: 12.5px;
-  max-width: 150px;
+  max-width: 190px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -582,5 +582,5 @@ code { background: #eef3f9; padding: 1px 6px; border-radius: 5px; font-size: 13p
 }
 @media (max-width: 420px) {
   .stats-grid { grid-template-columns: 1fr; }
-  .top-actions .recorder-chip { max-width: 90px; }
+  .top-actions .recorder-chip { max-width: 115px; }
 }

@@ -7,7 +7,7 @@
   var ROLE_META = {
     admin: { cls: 's-purple', label: 'ผู้ดูแลระบบ', short: 'ผู้ดูแลระบบ' },
     full: { cls: 's-ok', label: 'ใช้งานทั้งหมด', short: 'ใช้งานทั้งหมด' },
-    borrow: { cls: 's-warn', label: 'ยืม–คืนเท่านั้น', short: 'ยืม–คืนเท่านั้น' }
+    borrow: { cls: 's-warn', label: 'ยืม–คืนเท่านั้น', short: 'ยืม–คืน' }
   };
 
   var CAT_COLORS = ['#2563eb', '#0d9488', '#f59e0b', '#8b5cf6', '#ef4444', '#64748b', '#0ea5e9', '#84cc16'];
@@ -256,8 +256,8 @@
     var chip = $('#recorderChip');
     if (chip) {
       if (state.me) {
-        chip.textContent = (state.me.displayName || state.me.username) + ' • ' + (ROLE_META[state.me.role] ? ROLE_META[state.me.role].short : state.me.role);
-        chip.title = 'ชื่อผู้ใช้: ' + state.me.username + ' • สิทธิ์: ' + roleLabel(state.me.role);
+        chip.textContent = (state.me.username || state.me.displayName) + ' • ' + (ROLE_META[state.me.role] ? ROLE_META[state.me.role].short : state.me.role);
+        chip.title = 'ชื่อผู้ใช้: ' + state.me.username + ' • สิทธิ์: ' + roleLabel(state.me.role) + (state.me.displayName ? ' • ' + state.me.displayName : '');
       } else { chip.textContent = 'ผู้ใช้งาน'; }
     }
   }
