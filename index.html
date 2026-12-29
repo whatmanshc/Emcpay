@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- หน้าเข้าสู่ระบบด้วย PIN -->
+  <!-- หน้าเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน -->
   <div id="loginScreen" class="login-screen">
     <div class="login-card">
       <div class="login-logo" aria-hidden="true">
@@ -20,13 +20,15 @@
       </div>
       <h1>ระบบรายรับรายจ่าย</h1>
       <p class="login-sub">บันทึกค่าใช้จ่ายและทะเบียนครุภัณฑ์ EMC</p>
-      <form id="loginForm" autocomplete="off">
-        <label for="pinInput">PIN เข้าใช้งาน</label>
-        <input id="pinInput" type="password" inputmode="numeric" maxlength="12" placeholder="กรอก PIN" required />
+      <form id="loginForm" autocomplete="on" novalidate>
+        <label for="usernameInput">ชื่อผู้ใช้</label>
+        <input id="usernameInput" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50" placeholder="กรอกชื่อผู้ใช้" required />
+        <label for="passwordInput">รหัสผ่าน</label>
+        <input id="passwordInput" name="password" type="password" autocomplete="current-password" maxlength="100" placeholder="กรอกรหัสผ่าน" required />
         <p id="loginError" class="login-error hidden"></p>
-        <button type="submit" id="loginBtn" class="btn btn-primary btn-block">เข้าใช้งาน</button>
+        <button type="submit" id="loginBtn" class="btn btn-primary btn-block">เข้าสู่ระบบ</button>
       </form>
-      <p class="login-hint">PIN ดูได้จากแท็บ <strong>ตั้งค่า</strong> ใน Google Sheet ฐานข้อมูล</p>
+      <p class="login-hint">สำหรับผู้มีสิทธิ์ใช้งานเท่านั้น กรุณาอย่าแชร์ชื่อผู้ใช้และรหัสผ่าน</p>
       <p class="login-foot">ข้อมูลเก็บใน Google Sheet ใหม่ • รูปเก็บใน Google Drive • ไม่แก้ไฟล์ต้นฉบับ</p>
     </div>
   </div>

@@ -1,8 +1,9 @@
 (function () {
   'use strict';
 
-  // ที่อยู่ของส่วนเชื่อมต่อ (Google Apps Script Web App) — PIN ไม่ได้เก็บไว้ในไฟล์นี้
+  // ที่อยู่ของส่วนเชื่อมต่อ (Google Apps Script Web App) — รหัสผ่านไม่ได้เก็บไว้ในไฟล์นี้
   var API_URL = 'https://script.google.com/macros/s/AKfycbyYj3GjoJWZBRYIhXihOSntA_bhUzhIMa8m7EtM-oDI6XxGB0BO6e472sigOlPVWXrQ/exec';
+  var LOGIN_USERNAME = 'whatman';
 
   var CAT_COLORS = ['#2563eb', '#0d9488', '#f59e0b', '#8b5cf6', '#ef4444', '#64748b', '#0ea5e9', '#84cc16'];
   var STATUS_META = {
@@ -16,7 +17,7 @@
   var PAGE_SIZE = 25;
 
   var state = {
-    pin: sessionStorage.getItem('rrj_pin') || '',
+    secret: sessionStorage.getItem('rrj_secret') || '',
     expenses: [], assets: [], history: [], categories: [], plans: [], statuses: [], meta: {},
     dashYear: 'all',
     expFilters: { search: '', year: '', category: '', plan: '', emc: '' },
@@ -88,9 +89,11 @@
     return v || stored || 'ไม่ระบุ';
   }
 
+  function isAuthError(code) { return code === 'BAD_PIN' || code === 'BAD_AUTH' || code === 'BAD_LOGIN'; }
+
   // ---------- API ----------
-  async function callApi(pin, action, payload) {
-    var body = Object.assign({ action: action, pin: pin }, payload || {});
+  async function callApi(token, action, payload) {
+    var body = Object.assign({ action: action, pin: token }, payload || {});
     var res;
     try {
       res = await fetch(API_URL, {
@@ -113,9 +116,9 @@
   }
   async function api(action, payload) {
     try {
-      return await callApi(state.pin, action, payload);
+      return await callApi(state.secret, action, payload);
     } catch (e) {
-      if (e.code === 'BAD_PIN') logout('PIN ไม่ถูกต้องหรือถูกเปลี่ยน กรุณาเข้าใช้งานใหม่');
+      if (isAuthError(e.code)) logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
       throw e;
     }
   }
@@ -171,29 +174,30 @@
     $('#loginScreen').classList.remove('hidden');
     var err = $('#loginError');
     if (msg) { err.textContent = msg; err.classList.remove('hidden'); } else { err.textContent = ''; err.classList.add('hidden'); }
-    $('#pinInput').value = '';
-    setTimeout(function () { try { $('#pinInput').focus(); } catch (e) {} }, 60);
+    var u = $('#usernameInput'), p = $('#passwordInput');
+    if (p) p.value = '';
+    setTimeout(function () { try { (u && !u.value ? u : p).focus(); } catch (e) {} }, 60);
   }
   function logout(msg) {
-    state.pin = '';
-    sessionStorage.removeItem('rrj_pin');
+    state.secret = '';
+    sessionStorage.removeItem('rrj_secret');
     closeModal();
     showLogin(msg || '');
   }
-  async function loginWithPin(pin) {
+  async function loginWithPassword(password) {
     var btn = $('#loginBtn');
     btn.disabled = true; btn.textContent = 'กำลังตรวจสอบ...';
     try {
-      var data = await callApi(pin, 'bootstrap', {});
-      state.pin = pin;
-      sessionStorage.setItem('rrj_pin', pin);
+      var data = await callApi(password, 'bootstrap', {});
+      state.secret = password;
+      sessionStorage.setItem('rrj_secret', password);
       applyBootstrap(data);
       $('#loginScreen').classList.add('hidden');
       $('#app').classList.remove('hidden');
       initAfterLogin();
       return true;
     } finally {
-      btn.disabled = false; btn.textContent = 'เข้าใช้งาน';
+      btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ';
     }
   }
 
@@ -227,7 +231,7 @@
       populateSelects();
       renderAll();
     } catch (e) {
-      if (e.code !== 'BAD_PIN') toast(e.message || 'โหลดข้อมูลไม่สำเร็จ', 'error');
+      if (!isAuthError(e.code)) toast(e.message || 'โหลดข้อมูลไม่สำเร็จ', 'error');
     } finally {
       if (showOverlay) showLoading(false);
     }
@@ -490,7 +494,7 @@
       toast(res.message || 'ออกเลข EMC แล้ว', 'success');
       await loadData(false);
     } catch (e) {
-      if (e.code !== 'BAD_PIN') toast(e.message || 'ออกเลขไม่สำเร็จ', 'error');
+      if (!isAuthError(e.code)) toast(e.message || 'ออกเลขไม่สำเร็จ', 'error');
     } finally { showLoading(false); }
   }
 
@@ -677,7 +681,7 @@
         await loadData(false);
         openAssetModal(emc, res.message || 'บันทึกการเปลี่ยนสถานะแล้ว');
       } catch (e) {
-        if (e.code !== 'BAD_PIN') toast(e.message || 'เปลี่ยนสถานะไม่สำเร็จ', 'error');
+        if (!isAuthError(e.code)) toast(e.message || 'เปลี่ยนสถานะไม่สำเร็จ', 'error');
         btn.disabled = false; btn.textContent = 'ยืนยันเปลี่ยนสถานะ';
       }
     });
@@ -701,7 +705,7 @@
         toast('อัปโหลดรูปครุภัณฑ์แล้ว ' + done + ' รูป', 'success');
       } catch (e) {
         showLoading(false);
-        if (e.code !== 'BAD_PIN') toast(e.message || 'อัปโหลดรูปไม่สำเร็จ', 'error');
+        if (!isAuthError(e.code)) toast(e.message || 'อัปโหลดรูปไม่สำเร็จ', 'error');
       }
     });
   }
@@ -872,7 +876,7 @@
       // success panel ต้องอยู่เหนือฟอร์มหลัง reset
       sp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } catch (e) {
-      if (e.code !== 'BAD_PIN') toast(e.message || 'บันทึกไม่สำเร็จ', 'error');
+      if (!isAuthError(e.code)) toast(e.message || 'บันทึกไม่สำเร็จ', 'error');
     } finally {
       btn.disabled = false;
       btn.textContent = 'บันทึกค่าใช้จ่าย';
@@ -884,15 +888,29 @@
     // login
     $('#loginForm').addEventListener('submit', async function (ev) {
       ev.preventDefault();
-      var pin = $('#pinInput').value.trim();
+      var username = $('#usernameInput').value.trim();
+      var password = $('#passwordInput').value;
       var err = $('#loginError');
-      if (!pin) { err.textContent = 'กรุณากรอก PIN'; err.classList.remove('hidden'); return; }
-      try {
-        await loginWithPin(pin);
-      } catch (e) {
-        err.textContent = e.message || 'PIN ไม่ถูกต้อง';
+      if (!username || !password) {
+        err.textContent = 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน';
         err.classList.remove('hidden');
-        $('#pinInput').focus(); $('#pinInput').select();
+        (!username ? $('#usernameInput') : $('#passwordInput')).focus();
+        return;
+      }
+      if (username.toLowerCase() !== LOGIN_USERNAME) {
+        err.textContent = 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง';
+        err.classList.remove('hidden');
+        $('#passwordInput').value = '';
+        $('#passwordInput').focus();
+        return;
+      }
+      try {
+        await loginWithPassword(password);
+      } catch (e) {
+        err.textContent = isAuthError(e.code) ? 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' : (e.message || 'เข้าสู่ระบบไม่สำเร็จ');
+        err.classList.remove('hidden');
+        $('#passwordInput').value = '';
+        $('#passwordInput').focus();
       }
     });
     $('#logoutBtn').addEventListener('click', function () { logout(''); });
@@ -1023,14 +1041,14 @@
     if (params.get('demo') === '1') {
       // ไม่มีข้อมูลตัวอย่างในหน้านี้ ใช้เฉพาะการโหลดจริงเท่านั้น
     }
-    if (!state.pin) { showLogin(''); return; }
+    if (!state.secret) { showLogin(''); return; }
     try {
       showLoading(true, 'กำลังตรวจสอบสิทธิ์...');
-      await loginWithPin(state.pin).catch(function (e) { throw e; });
+      await loginWithPassword(state.secret);
       showLoading(false);
     } catch (e) {
       showLoading(false);
-      logout(e && e.code === 'BAD_PIN' ? 'PIN ไม่ถูกต้องหรือถูกเปลี่ยน กรุณาเข้าใช้งานใหม่' : '');
+      logout(isAuthError(e && e.code) ? 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' : '');
     }
   });
 })();
