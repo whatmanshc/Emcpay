@@ -255,22 +255,54 @@
       <section id="page-expenses" class="page">
         <div class="page-head">
           <div><h2>รายการค่าใช้จ่าย</h2><p id="expListSub">—</p></div>
-          <button class="btn btn-white" id="refreshExpensesBtn">↻ โหลด / รีเฟรช</button>
+          <div class="page-actions">
+            <button class="btn btn-white" id="refreshExpensesBtn">↻ โหลด / รีเฟรช</button>
+          </div>
         </div>
         <div class="card filter-card">
-          <div class="filter-grid">
-            <div class="search-box"><span>⌕</span><input id="expSearch" type="search" placeholder="ค้นหารายการ หมายเหตุ เลข EMC..." /></div>
-            <select id="expYearFilter" aria-label="กรองปีที่จ่าย"></select>
-            <select id="expCategoryFilter" aria-label="กรองหมวดหมู่"></select>
-            <select id="expPlanFilter" aria-label="กรองแผนงาน"></select>
-            <select id="expEmcFilter" aria-label="กรองสถานะ EMC">
-              <option value="">สถานะ EMC ทั้งหมด</option>
-              <option value="มีเลขแล้ว">มีเลขแล้ว</option>
-              <option value="รอออกเลข">รอออกเลข</option>
-              <option value="ไม่ต้องมี">ไม่ต้องมี</option>
-              <option value="ไม่ระบุ">ไม่ระบุ (ข้อมูลเดิม)</option>
-            </select>
-            <button id="clearExpFilters" class="btn btn-ghost btn-sm">ล้างตัวกรอง</button>
+          <div class="filter-head">
+            <div class="filter-title"><span class="filter-title-ico" aria-hidden="true">⌕</span>ค้นหาและกรองรายการ</div>
+            <span class="pill-soft">เลือกได้หลายเงื่อนไขพร้อมกัน</span>
+          </div>
+          <div class="filter-grid exp-filter-grid">
+            <div class="search-box filter-search"><span>⌕</span><input id="expSearch" type="search" placeholder="ค้นหารายการ หมายเหตุ เลข EMC ผู้บันทึก..." /></div>
+            <div class="ffld">
+              <label for="expDateFrom">วันที่จ่าย จาก</label>
+              <input id="expDateFrom" type="date" aria-label="วันที่จ่าย เริ่มต้น" />
+            </div>
+            <div class="ffld">
+              <label for="expDateTo">วันที่จ่าย ถึง</label>
+              <input id="expDateTo" type="date" aria-label="วันที่จ่าย สิ้นสุด" />
+            </div>
+            <div class="ffld">
+              <label for="expYearFilter">ปี พ.ศ.</label>
+              <select id="expYearFilter" aria-label="กรองปีที่จ่าย"></select>
+            </div>
+            <div class="ffld">
+              <label for="expCategoryFilter">หมวดหมู่ (ประเภทงาน)</label>
+              <select id="expCategoryFilter" aria-label="กรองหมวดหมู่"></select>
+            </div>
+            <div class="ffld">
+              <label for="expPlanFilter">แผนงาน (ฝ่าย / งาน)</label>
+              <select id="expPlanFilter" aria-label="กรองแผนงาน"></select>
+            </div>
+            <div class="ffld">
+              <label for="expEmcFilter">สถานะ EMC</label>
+              <select id="expEmcFilter" aria-label="กรองสถานะ EMC">
+                <option value="">สถานะ EMC ทั้งหมด</option>
+                <option value="มีเลขแล้ว">มีเลขแล้ว</option>
+                <option value="รอออกเลข">รอออกเลข</option>
+                <option value="ไม่ต้องมี">ไม่ต้องมี</option>
+                <option value="ไม่ระบุ">ไม่ระบุ (ข้อมูลเดิม)</option>
+              </select>
+            </div>
+          </div>
+          <div class="filter-foot">
+            <span id="expFilterHint" class="filter-hint">ดาวน์โหลด CSV จะได้เฉพาะรายการที่ตรงกับตัวกรองด้านบน เปิดไฟล์ใน Excel ได้ทันที</span>
+            <div class="filter-foot-actions">
+              <button id="clearExpFilters" type="button" class="btn btn-ghost btn-sm">✕ ล้างตัวกรอง</button>
+              <button id="expCsvBtn" type="button" class="btn btn-csv btn-sm" title="ดาวน์โหลดรายการตามตัวกรองเป็นไฟล์ CSV เปิดได้ใน Excel">⇩ ดาวน์โหลด CSV <span class="csv-count" id="expCsvCount">0</span></button>
+            </div>
           </div>
         </div>
         <div class="card table-card">
@@ -292,15 +324,41 @@
       <section id="page-assets" class="page">
         <div class="page-head">
           <div><h2>ทะเบียนครุภัณฑ์</h2><p id="assetListSub">—</p></div>
-          <button class="btn btn-white" id="refreshAssetsBtn">↻ โหลด / รีเฟรช</button>
+          <div class="page-actions">
+            <button class="btn btn-white" id="refreshAssetsBtn">↻ โหลด / รีเฟรช</button>
+          </div>
         </div>
         <div class="status-chips" id="assetStatusChips"></div>
         <div class="card filter-card">
+          <div class="filter-head">
+            <div class="filter-title"><span class="filter-title-ico" aria-hidden="true">⌕</span>ค้นหาและกรองรายการ</div>
+            <span class="pill-soft">เลือกได้หลายเงื่อนไขพร้อมกัน</span>
+          </div>
           <div class="filter-grid asset-filter-grid">
-            <div class="search-box"><span>⌕</span><input id="assetSearch" type="search" placeholder="ค้นหาเลข EMC ชื่ออุปกรณ์ ส่วนงาน สถานที่ ผู้รับผิดชอบ..." /></div>
-            <select id="assetStatusFilter" aria-label="กรองสถานะ"></select>
-            <select id="assetDeptFilter" aria-label="กรองส่วนงาน"></select>
-            <button id="clearAssetFilters" class="btn btn-ghost btn-sm">ล้างตัวกรอง</button>
+            <div class="search-box filter-search"><span>⌕</span><input id="assetSearch" type="search" placeholder="ค้นหาเลข EMC ชื่ออุปกรณ์ ส่วนงาน สถานที่ ผู้รับผิดชอบ..." /></div>
+            <div class="ffld">
+              <label for="assetDateFrom">วันที่ได้รับ จาก</label>
+              <input id="assetDateFrom" type="date" aria-label="วันที่ได้รับ เริ่มต้น" />
+            </div>
+            <div class="ffld">
+              <label for="assetDateTo">วันที่ได้รับ ถึง</label>
+              <input id="assetDateTo" type="date" aria-label="วันที่ได้รับ สิ้นสุด" />
+            </div>
+            <div class="ffld">
+              <label for="assetStatusFilter">สถานะครุภัณฑ์</label>
+              <select id="assetStatusFilter" aria-label="กรองสถานะ"></select>
+            </div>
+            <div class="ffld">
+              <label for="assetDeptFilter">ส่วนงาน (ฝ่าย / งาน)</label>
+              <select id="assetDeptFilter" aria-label="กรองส่วนงาน"></select>
+            </div>
+          </div>
+          <div class="filter-foot">
+            <span id="assetFilterHint" class="filter-hint">ดาวน์โหลด CSV จะได้เฉพาะรายการที่ตรงกับตัวกรองด้านบน เปิดไฟล์ใน Excel ได้ทันที</span>
+            <div class="filter-foot-actions">
+              <button id="clearAssetFilters" type="button" class="btn btn-ghost btn-sm">✕ ล้างตัวกรอง</button>
+              <button id="assetCsvBtn" type="button" class="btn btn-csv btn-sm" title="ดาวน์โหลดรายการตามตัวกรองเป็นไฟล์ CSV เปิดได้ใน Excel">⇩ ดาวน์โหลด CSV <span class="csv-count" id="assetCsvCount">0</span></button>
+            </div>
           </div>
         </div>
         <div class="card table-card">
@@ -334,13 +392,43 @@
           <div id="tvBuildingSummary" class="tv-building-summary"></div>
         </div>
         <div class="card filter-card">
+          <div class="filter-head">
+            <div class="filter-title"><span class="filter-title-ico" aria-hidden="true">⌕</span>ค้นหาและกรองรายการ</div>
+            <span class="pill-soft">เลือกได้หลายเงื่อนไขพร้อมกัน</span>
+          </div>
           <div class="filter-grid tv-filter-grid">
-            <div class="search-box"><span>⌕</span><input id="tvSearch" type="search" placeholder="ค้นหารหัส TV เลขห้อง สถานที่ รุ่น หมายเหตุ..." /></div>
-            <select id="tvBuildingFilter" aria-label="กรองอาคาร"></select>
-            <select id="tvStatusFilter" aria-label="กรองสถานะ"></select>
-            <select id="tvLocationFilter" aria-label="กรองสถานที่"></select>
-            <select id="tvBrandFilter" aria-label="กรองรุ่น / ยี่ห้อ"></select>
-            <button id="clearTvFilters" class="btn btn-ghost btn-sm">ล้างตัวกรอง</button>
+            <div class="search-box filter-search"><span>⌕</span><input id="tvSearch" type="search" placeholder="ค้นหารหัส TV เลขห้อง สถานที่ รุ่น หมายเหตุ..." /></div>
+            <div class="ffld">
+              <label for="tvDateFrom">วันที่เริ่มใช้ จาก</label>
+              <input id="tvDateFrom" type="date" aria-label="วันที่เริ่มใช้ เริ่มต้น" />
+            </div>
+            <div class="ffld">
+              <label for="tvDateTo">วันที่เริ่มใช้ ถึง</label>
+              <input id="tvDateTo" type="date" aria-label="วันที่เริ่มใช้ สิ้นสุด" />
+            </div>
+            <div class="ffld">
+              <label for="tvBuildingFilter">อาคาร</label>
+              <select id="tvBuildingFilter" aria-label="กรองอาคาร"></select>
+            </div>
+            <div class="ffld">
+              <label for="tvStatusFilter">สถานะ</label>
+              <select id="tvStatusFilter" aria-label="กรองสถานะ"></select>
+            </div>
+            <div class="ffld">
+              <label for="tvLocationFilter">สถานที่</label>
+              <select id="tvLocationFilter" aria-label="กรองสถานที่"></select>
+            </div>
+            <div class="ffld">
+              <label for="tvBrandFilter">รุ่น / ยี่ห้อ</label>
+              <select id="tvBrandFilter" aria-label="กรองรุ่น / ยี่ห้อ"></select>
+            </div>
+          </div>
+          <div class="filter-foot">
+            <span id="tvFilterHint" class="filter-hint">ดาวน์โหลด CSV จะได้เฉพาะเครื่องที่ตรงกับตัวกรองด้านบน เปิดไฟล์ใน Excel ได้ทันที</span>
+            <div class="filter-foot-actions">
+              <button id="clearTvFilters" type="button" class="btn btn-ghost btn-sm">✕ ล้างตัวกรอง</button>
+              <button id="tvCsvBtn" type="button" class="btn btn-csv btn-sm" title="ดาวน์โหลดรายการตามตัวกรองเป็นไฟล์ CSV เปิดได้ใน Excel">⇩ ดาวน์โหลด CSV <span class="csv-count" id="tvCsvCount">0</span></button>
+            </div>
           </div>
         </div>
         <p id="tvListSub" class="row-sub tv-list-sub">—</p>

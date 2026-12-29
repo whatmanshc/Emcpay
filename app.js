@@ -37,13 +37,13 @@
     expenses: [], assets: [], history: [], categories: [], plans: [], statuses: [], meta: {},
     loans: [], users: [],
     tvItems: [], tvHistory: [], tvStatuses: TV_STATUS_FALLBACK.slice(), tvBuildings: [],
-    tvFilters: { search: '', building: '', status: '', location: '', brand: '' },
+    tvFilters: { search: '', building: '', status: '', location: '', brand: '', dateFrom: '', dateTo: '' },
     tvLimit: PAGE_SIZE,
     loanFilters: { status: 'all', search: '' },
     dashYear: 'all',
-    expFilters: { search: '', year: '', category: '', plan: '', emc: '' },
+    expFilters: { search: '', year: '', category: '', plan: '', emc: '', dateFrom: '', dateTo: '' },
     expLimit: PAGE_SIZE,
-    assetFilters: { search: '', status: '', dept: '' },
+    assetFilters: { search: '', status: '', dept: '', dateFrom: '', dateTo: '' },
     assetLimit: PAGE_SIZE,
     slipFile: null,
     slipPreviewUrl: '',
@@ -106,6 +106,169 @@
   }
   function splitLinks(s) {
     return String(s || '').split(/\s*\n\s*/).map(function (x) { return x.trim(); }).filter(function (u) { return /^https?:\/\//i.test(u); });
+  }
+
+  // ---------- ตัวกรองช่วงวันที่ และดาวน์โหลด CSV ----------
+  function inDateRange(iso, from, to) {
+    if (!from && !to) return true;
+    var d = String(iso || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    return true;
+  }
+  function dateRangeProblem(f) {
+    return !!(f.dateFrom && f.dateTo && f.dateFrom > f.dateTo);
+  }
+  function countDated(list, key) {
+    return list.filter(function (x) { return /^\d{4}-\d{2}-\d{2}/.test(String(x[key] || '')); }).length;
+  }
+  function isoToThaiSlash(v) {
+    var s = String(v || '').slice(0, 10);
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return v == null ? '' : String(v);
+    var y = Number(m[1]); y = y >= 2400 ? y : y + 543;
+    return m[3] + '/' + m[2] + '/' + y;
+  }
+  function isoToThaiDateTime(v) {
+    var s = String(v || '').trim();
+    if (!s) return '';
+    var parts = s.split(' ');
+    var d = isoToThaiSlash(parts[0]);
+    return parts[1] ? d + ' ' + parts[1].slice(0, 5) : d;
+  }
+  function dateStampTH() {
+    var d = new Date();
+    function p(x) { return String(x).padStart(2, '0'); }
+    return p(d.getDate()) + '-' + p(d.getMonth() + 1) + '-' + (d.getFullYear() + 543);
+  }
+  function csvCell(v) {
+    if (v == null) return '';
+    if (typeof v === 'number') return isFinite(v) ? String(v) : '';
+    var s = String(v).trim();
+    // กันไม่ให้โปรแกรมตารางตีความข้อความว่าเป็นสูตร (เช่น ขึ้นต้นด้วย = + @)
+    if (/^[=+@\t\r]/.test(s)) s = "'" + s;
+    if (/[",\r\n]/.test(s) || /^\s|\s$/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+  function csvMoney(n) { n = Number(n); return isFinite(n) ? n.toFixed(2) : ''; }
+  function downloadCsv(filename, header, rows) {
+    var lines = [header.map(csvCell).join(',')];
+    rows.forEach(function (r) { lines.push(r.map(csvCell).join(',')); });
+    // BOM ที่ต้นไฟล์ทำให้ Excel อ่านภาษาไทยถูกต้อง
+    var blob = new Blob(['\uFEFF' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(url); }, 1500);
+  }
+  function csvReady(list) {
+    if (!list.length) { toast('ไม่มีรายการให้ดาวน์โหลด กรุณาปรับตัวกรองก่อน', 'warn'); return false; }
+    return true;
+  }
+  function setCsvState(btnSel, countSel, n) {
+    var b = $(btnSel), c = $(countSel);
+    if (c) c.textContent = nf0(n);
+    if (b) b.disabled = n === 0;
+  }
+  function setFilterHint(sel, bad, text) {
+    var el = $(sel);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('warn', !!bad);
+  }
+
+  // ---------- ดาวน์โหลด CSV: ส่งออกเฉพาะรายการที่ตรงกับตัวกรองที่แสดงอยู่ ----------
+  function exportExpensesCsv() {
+    var list = filteredExpenses();
+    if (!csvReady(list)) return;
+    var header = ['ลำดับ', 'รหัส', 'วันที่จ่าย', 'รายการ', 'หมวดหมู่', 'แผนงาน', 'จำนวน', 'ยอดจ่ายจริง (บาท)', 'สถานะ EMC', 'เลข EMC',
+      'ผู้รับผิดชอบ', 'เลขที่ใบเสร็จ', 'สถานที่', 'หมายเหตุ', 'ผู้บันทึก', 'วันที่บันทึก', 'ลิงก์สลิป'];
+    var rows = list.map(function (e, i) {
+      return [
+        i + 1,
+        e.id || '',
+        isoToThaiSlash(e.datePaid),
+        e.item || '',
+        e.category || '',
+        e.plan || '',
+        e.qty == null || e.qty === '' ? '' : Number(e.qty),
+        csvMoney(e.amount),
+        e.emcStatus || 'ไม่ระบุ',
+        e.emc || '',
+        e.payer || '',
+        e.receipt || '',
+        e.location || '',
+        e.note || '',
+        e.recorder || '',
+        isoToThaiDateTime(e.recordedAt),
+        splitLinks(e.slipUrl).join(' ')
+      ];
+    });
+    downloadCsv('EmcPay_รายการค่าใช้จ่าย_' + dateStampTH() + '.csv', header, rows);
+    toast('ดาวน์โหลด CSV แล้ว ' + nf0(list.length) + ' รายการ (ตามตัวกรองที่เลือก)', 'success');
+  }
+
+  function exportAssetsCsv() {
+    var list = filteredAssets();
+    if (!csvReady(list)) return;
+    var header = ['ลำดับ', 'เลขทะเบียน', 'อุปกรณ์ / รุ่น', 'ประเภท / คุณสมบัติ', 'ส่วนงาน', 'สถานที่', 'ผู้รับผิดชอบ', 'สถานะ',
+      'วันที่ได้รับ', 'วันที่จำหน่าย', 'เหตุผลที่จำหน่าย', 'หมายเหตุ', 'ข้อมูลเดิม', 'อ้างอิงรายการค่าใช้จ่าย', 'วันที่นำเข้า', 'ลิงก์รูปภาพ'];
+    var rows = list.map(function (a, i) {
+      return [
+        i + 1,
+        a.emc || '',
+        a.name || '',
+        a.qual || '',
+        a.dept || '',
+        a.location || '',
+        a.owner || '',
+        a.status || '',
+        isoToThaiSlash(a.dateGot),
+        isoToThaiSlash(a.disposedDate),
+        a.disposeReason || '',
+        a.note || '',
+        a.oldInfo || '',
+        a.expenseRef || '',
+        isoToThaiDateTime(a.importedAt),
+        a.photoUrl || ''
+      ];
+    });
+    downloadCsv('EmcPay_ทะเบียนครุภัณฑ์_' + dateStampTH() + '.csv', header, rows);
+    toast('ดาวน์โหลด CSV แล้ว ' + nf0(list.length) + ' รายการ (ตามตัวกรองที่เลือก)', 'success');
+  }
+
+  function exportTvCsv() {
+    var list = filteredTvItems();
+    if (!csvReady(list)) return;
+    var header = ['ลำดับ', 'รหัส TV', 'เลขห้อง', 'อาคาร', 'สถานที่', 'รุ่น / ยี่ห้อ', 'สถานะ',
+      'วันที่เริ่มใช้ (เดิม)', 'วันที่เริ่มใช้ (มาตรฐาน)', 'วันที่สิ้นสุด / จำหน่าย (เดิม)', 'วันที่สิ้นสุด (มาตรฐาน)',
+      'หมายเหตุ', 'วันที่เพิ่มเข้า', 'แก้ไขล่าสุด', 'ผู้แก้ไขล่าสุด'];
+    var rows = list.map(function (t, i) {
+      return [
+        i + 1,
+        t.tv || '',
+        t.room || '',
+        t.building || '',
+        t.location || '',
+        t.brand || '',
+        t.status || '',
+        t.startOriginal || '',
+        t.startDate || '',
+        t.endOriginal || '',
+        t.endDate || '',
+        t.remark || '',
+        isoToThaiDateTime(t.addedAt),
+        isoToThaiDateTime(t.updatedAt),
+        t.updatedBy || ''
+      ];
+    });
+    downloadCsv('EmcPay_ทะเบียน-TV_' + dateStampTH() + '.csv', header, rows);
+    toast('ดาวน์โหลด CSV แล้ว ' + nf0(list.length) + ' เครื่อง (ตามตัวกรองที่เลือก)', 'success');
   }
   function recorder() {
     var v = ($('#fRecorder') && $('#fRecorder').value || '').trim();
@@ -218,7 +381,7 @@
     state.expenses = []; state.assets = []; state.history = []; state.categories = []; state.plans = []; state.statuses = [];
     state.loans = []; state.users = [];
     state.tvItems = []; state.tvHistory = []; state.tvStatuses = TV_STATUS_FALLBACK.slice(); state.tvBuildings = [];
-    state.tvFilters = { search: '', building: '', status: '', location: '', brand: '' };
+    state.tvFilters = { search: '', building: '', status: '', location: '', brand: '', dateFrom: '', dateTo: '' };
     state.tvLimit = PAGE_SIZE;
     sessionStorage.removeItem('rrj_secret');
     sessionStorage.removeItem('rrj_user');
@@ -291,7 +454,7 @@
     updateEmcPreview();
     populateLoanDatalist();
     state.loanFilters = { status: 'all', search: '' };
-    state.tvFilters = { search: '', building: '', status: '', location: '', brand: '' };
+    state.tvFilters = { search: '', building: '', status: '', location: '', brand: '', dateFrom: '', dateTo: '' };
     state.tvLimit = PAGE_SIZE;
     if ($('#expSuccess')) $('#expSuccess').classList.add('hidden');
     if ($('#userSuccess')) $('#userSuccess').classList.add('hidden');
@@ -537,9 +700,11 @@
   // ---------- Expenses list ----------
   function filteredExpenses() {
     var f = state.expFilters;
+    if (dateRangeProblem(f)) return [];
     var q = (f.search || '').trim().toLowerCase();
     var list = state.expenses.filter(function (e) {
       if (f.year && String(e.datePaid || '').slice(0, 4) !== f.year) return false;
+      if (!inDateRange(e.datePaid, f.dateFrom, f.dateTo)) return false;
       if (f.category && e.category !== f.category) return false;
       if (f.plan && e.plan !== f.plan) return false;
       if (f.emc && e.emcStatus !== f.emc) return false;
@@ -560,14 +725,24 @@
     // sync filter controls with state (in case state cleared programmatically)
     var f = state.expFilters;
     if ($('#expSearch').value !== f.search) $('#expSearch').value = f.search;
+    if ($('#expDateFrom').value !== f.dateFrom) $('#expDateFrom').value = f.dateFrom;
+    if ($('#expDateTo').value !== f.dateTo) $('#expDateTo').value = f.dateTo;
     if ($('#expYearFilter').value !== f.year) $('#expYearFilter').value = f.year;
     if ($('#expCategoryFilter').value !== f.category) $('#expCategoryFilter').value = f.category;
     if ($('#expPlanFilter').value !== f.plan) $('#expPlanFilter').value = f.plan;
     if ($('#expEmcFilter').value !== f.emc) $('#expEmcFilter').value = f.emc;
 
+    var badRange = dateRangeProblem(f);
+    $('#expDateFrom').classList.toggle('invalid', badRange);
+    $('#expDateTo').classList.toggle('invalid', badRange);
+
     var list = filteredExpenses();
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
     $('#expListSub').textContent = 'แสดง ' + nf0(list.length) + ' รายการ • ยอดจ่ายจริงรวม ' + nf2(total) + ' บาท';
+    setCsvState('#expCsvBtn', '#expCsvCount', list.length);
+    setFilterHint('#expFilterHint', badRange, badRange
+      ? 'วันที่จ่าย "จาก" ต้องไม่หลังวันที่ "ถึง" กรุณาปรับวันที่ใหม่'
+      : 'ดาวน์โหลด CSV จะได้เฉพาะรายการที่ตรงกับตัวกรองด้านบน เปิดไฟล์ใน Excel ได้ทันที');
 
     var rows = list.slice(0, state.expLimit).map(function (e) {
       var sub = '';
@@ -615,10 +790,12 @@
   // ---------- Assets ----------
   function filteredAssets() {
     var f = state.assetFilters;
+    if (dateRangeProblem(f)) return [];
     var q = (f.search || '').trim().toLowerCase();
     return state.assets.filter(function (a) {
       if (f.status && a.status !== f.status) return false;
       if (f.dept && (a.dept || 'ไม่ระบุ') !== f.dept) return false;
+      if (!inDateRange(a.dateGot, f.dateFrom, f.dateTo)) return false;
       if (q) {
         var hay = [a.emc, a.name, a.dept, a.location, a.owner, a.status, a.note, a.qual, a.oldInfo, a.expenseRef].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
@@ -642,12 +819,22 @@
   function renderAssets() {
     var f = state.assetFilters;
     if ($('#assetSearch').value !== f.search) $('#assetSearch').value = f.search;
+    if ($('#assetDateFrom').value !== f.dateFrom) $('#assetDateFrom').value = f.dateFrom;
+    if ($('#assetDateTo').value !== f.dateTo) $('#assetDateTo').value = f.dateTo;
     if ($('#assetStatusFilter').value !== f.status) $('#assetStatusFilter').value = f.status;
     if ($('#assetDeptFilter').value !== f.dept) $('#assetDeptFilter').value = f.dept;
+
+    var badRange = dateRangeProblem(f);
+    $('#assetDateFrom').classList.toggle('invalid', badRange);
+    $('#assetDateTo').classList.toggle('invalid', badRange);
 
     renderAssetStatusChips();
     var list = filteredAssets();
     $('#assetListSub').textContent = 'แสดง ' + nf0(list.length) + ' จากทั้งหมด ' + nf0(state.assets.length) + ' รายการ';
+    setCsvState('#assetCsvBtn', '#assetCsvCount', list.length);
+    setFilterHint('#assetFilterHint', badRange, badRange
+      ? 'วันที่ได้รับ "จาก" ต้องไม่หลังวันที่ "ถึง" กรุณาปรับวันที่ใหม่'
+      : 'วันที่ได้รับมีข้อมูล ' + nf0(countDated(state.assets, 'dateGot')) + ' จาก ' + nf0(state.assets.length) + ' รายการ • ดาวน์โหลด CSV ตามตัวกรองด้านบน');
 
     var rows = list.slice(0, state.assetLimit).map(function (a) {
       var sub = a.qual ? '<div class="row-sub">' + esc(a.qual) + '</div>' : '';
@@ -866,6 +1053,7 @@
   }
   function filteredTvItems() {
     var f = state.tvFilters;
+    if (dateRangeProblem(f)) return [];
     var q = (f.search || '').trim().toLowerCase();
     return state.tvItems.filter(function (t) {
       if (f.building === '__blank__') { if (t.building) return false; }
@@ -873,6 +1061,7 @@
       if (f.status && t.status !== f.status) return false;
       if (f.location && (t.location || '') !== f.location) return false;
       if (f.brand && (t.brand || '') !== f.brand) return false;
+      if (!inDateRange(t.startDate, f.dateFrom, f.dateTo)) return false;
       if (q) {
         var hay = [t.tv, t.room, t.building, t.location, t.brand, t.status, t.remark, t.startOriginal, t.endOriginal].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
@@ -954,14 +1143,24 @@
     }
     var f = state.tvFilters;
     if ($('#tvSearch').value !== f.search) $('#tvSearch').value = f.search;
+    if ($('#tvDateFrom').value !== f.dateFrom) $('#tvDateFrom').value = f.dateFrom;
+    if ($('#tvDateTo').value !== f.dateTo) $('#tvDateTo').value = f.dateTo;
     if ($('#tvBuildingFilter').value !== f.building) $('#tvBuildingFilter').value = f.building;
     if ($('#tvStatusFilter').value !== f.status) $('#tvStatusFilter').value = f.status;
     if ($('#tvLocationFilter').value !== f.location) $('#tvLocationFilter').value = f.location;
     if ($('#tvBrandFilter').value !== f.brand) $('#tvBrandFilter').value = f.brand;
 
+    var badRange = dateRangeProblem(f);
+    $('#tvDateFrom').classList.toggle('invalid', badRange);
+    $('#tvDateTo').classList.toggle('invalid', badRange);
+
     renderTvSummary();
     var list = filteredTvItems();
     $('#tvListSub').textContent = ready ? 'แสดง ' + nf0(list.length) + ' จากทั้งหมด ' + nf0(state.tvItems.length) + ' เครื่อง' : 'ยังไม่มีข้อมูลทะเบียน TV';
+    setCsvState('#tvCsvBtn', '#tvCsvCount', list.length);
+    setFilterHint('#tvFilterHint', badRange, badRange
+      ? 'วันที่เริ่มใช้ "จาก" ต้องไม่หลังวันที่ "ถึง" กรุณาปรับวันที่ใหม่'
+      : 'วันที่เริ่มใช้มีข้อมูล ' + nf0(countDated(state.tvItems, 'startDate')) + ' จาก ' + nf0(state.tvItems.length) + ' เครื่อง • ดาวน์โหลด CSV ตามตัวกรองด้านบน');
     var rows = list.slice(0, state.tvLimit).map(function (t) {
       return '<tr>' +
         '<td class="nowrap"><span class="emc-tag tv-code-tag">' + esc(t.tv) + '</span></td>' +
@@ -1763,14 +1962,17 @@
 
     // expenses filters
     $('#expSearch').addEventListener('input', function () { state.expFilters.search = this.value; state.expLimit = PAGE_SIZE; renderExpenses(); });
+    $('#expDateFrom').addEventListener('change', function () { state.expFilters.dateFrom = this.value; state.expLimit = PAGE_SIZE; renderExpenses(); });
+    $('#expDateTo').addEventListener('change', function () { state.expFilters.dateTo = this.value; state.expLimit = PAGE_SIZE; renderExpenses(); });
     $('#expYearFilter').addEventListener('change', function () { state.expFilters.year = this.value; state.expLimit = PAGE_SIZE; renderExpenses(); });
     $('#expCategoryFilter').addEventListener('change', function () { state.expFilters.category = this.value; state.expLimit = PAGE_SIZE; renderExpenses(); });
     $('#expPlanFilter').addEventListener('change', function () { state.expFilters.plan = this.value; state.expLimit = PAGE_SIZE; renderExpenses(); });
     $('#expEmcFilter').addEventListener('change', function () { state.expFilters.emc = this.value; state.expLimit = PAGE_SIZE; renderExpenses(); });
     $('#clearExpFilters').addEventListener('click', function () {
-      state.expFilters = { search: '', year: '', category: '', plan: '', emc: '' };
+      state.expFilters = { search: '', year: '', category: '', plan: '', emc: '', dateFrom: '', dateTo: '' };
       state.expLimit = PAGE_SIZE; renderExpenses();
     });
+    $('#expCsvBtn').addEventListener('click', exportExpensesCsv);
     $('#expLoadMore').addEventListener('click', function () { state.expLimit += PAGE_SIZE; renderExpenses(); });
     $('#refreshExpensesBtn').addEventListener('click', async function () {
       await loadData(true, 'กำลังโหลดรายการค่าใช้จ่าย...');
@@ -1785,12 +1987,15 @@
 
     // assets filters
     $('#assetSearch').addEventListener('input', function () { state.assetFilters.search = this.value; state.assetLimit = PAGE_SIZE; renderAssets(); });
+    $('#assetDateFrom').addEventListener('change', function () { state.assetFilters.dateFrom = this.value; state.assetLimit = PAGE_SIZE; renderAssets(); });
+    $('#assetDateTo').addEventListener('change', function () { state.assetFilters.dateTo = this.value; state.assetLimit = PAGE_SIZE; renderAssets(); });
     $('#assetStatusFilter').addEventListener('change', function () { state.assetFilters.status = this.value; state.assetLimit = PAGE_SIZE; renderAssets(); });
     $('#assetDeptFilter').addEventListener('change', function () { state.assetFilters.dept = this.value; state.assetLimit = PAGE_SIZE; renderAssets(); });
     $('#clearAssetFilters').addEventListener('click', function () {
-      state.assetFilters = { search: '', status: '', dept: '' };
+      state.assetFilters = { search: '', status: '', dept: '', dateFrom: '', dateTo: '' };
       state.assetLimit = PAGE_SIZE; renderAssets();
     });
+    $('#assetCsvBtn').addEventListener('click', exportAssetsCsv);
     $('#assetLoadMore').addEventListener('click', function () { state.assetLimit += PAGE_SIZE; renderAssets(); });
     $('#refreshAssetsBtn').addEventListener('click', async function () {
       await loadData(true, 'กำลังโหลดทะเบียนครุภัณฑ์...');
@@ -1887,14 +2092,17 @@
       toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
     });
     $('#tvSearch').addEventListener('input', function () { state.tvFilters.search = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
+    $('#tvDateFrom').addEventListener('change', function () { state.tvFilters.dateFrom = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
+    $('#tvDateTo').addEventListener('change', function () { state.tvFilters.dateTo = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
     $('#tvBuildingFilter').addEventListener('change', function () { state.tvFilters.building = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
     $('#tvStatusFilter').addEventListener('change', function () { state.tvFilters.status = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
     $('#tvLocationFilter').addEventListener('change', function () { state.tvFilters.location = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
     $('#tvBrandFilter').addEventListener('change', function () { state.tvFilters.brand = this.value; state.tvLimit = PAGE_SIZE; renderTv(); });
     $('#clearTvFilters').addEventListener('click', function () {
-      state.tvFilters = { search: '', building: '', status: '', location: '', brand: '' };
+      state.tvFilters = { search: '', building: '', status: '', location: '', brand: '', dateFrom: '', dateTo: '' };
       state.tvLimit = PAGE_SIZE; renderTv();
     });
+    $('#tvCsvBtn').addEventListener('click', exportTvCsv);
     $('#tvLoadMore').addEventListener('click', function () { state.tvLimit += PAGE_SIZE; renderTv(); });
     $('#tvStatusSummary').addEventListener('click', function (ev) {
       var b = ev.target.closest ? ev.target.closest('[data-tv-status-pick]') : null;
