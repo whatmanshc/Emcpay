@@ -1,6 +1,14 @@
 (function () {
   'use strict';
 
+  // กันการฝังหน้านี้ไว้ในเว็บไซต์อื่น (clickjacking) — ถ้าถูกฝังให้ซ่อนหน้าและพยายามเปิดเต็มหน้าต่าง
+  try {
+    if (window.top !== window.self) {
+      document.documentElement.style.display = 'none';
+      try { window.top.location = window.self.location; } catch (e) {}
+    }
+  } catch (e) {}
+
   // ที่อยู่ของส่วนเชื่อมต่อ (Google Apps Script Web App) — รหัสผ่านไม่ได้เก็บไว้ในไฟล์นี้
   var API_URL = 'https://script.google.com/macros/s/AKfycbyYj3GjoJWZBRYIhXihOSntA_bhUzhIMa8m7EtM-oDI6XxGB0BO6e472sigOlPVWXrQ/exec';
 
@@ -30,8 +38,13 @@
   var TV_STATUS_FALLBACK = ['ใช้งาน', 'ส่งซ่อม', 'สำรอง/สต๊อก', 'จำหน่ายออก', 'สูญหาย', 'รอตรวจสอบ'];
   var PAGE_SIZE = 25;
 
+  function storedSessionToken() {
+    var t = sessionStorage.getItem('rrj_secret') || '';
+    return /^[a-f0-9]{32,128}$/i.test(t) ? t : '';
+  }
+
   var state = {
-    secret: sessionStorage.getItem('rrj_secret') || '',
+    secret: storedSessionToken(),
     username: sessionStorage.getItem('rrj_user') || '',
     me: null,
     expenses: [], assets: [], history: [], categories: [], plans: [], statuses: [], meta: {},
@@ -147,7 +160,7 @@
     if (typeof v === 'number') return isFinite(v) ? String(v) : '';
     var s = String(v).trim();
     // กันไม่ให้โปรแกรมตารางตีความข้อความว่าเป็นสูตร (เช่น ขึ้นต้นด้วย = + @)
-    if (/^[=+@\t\r]/.test(s)) s = "'" + s;
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     if (/[",\r\n]/.test(s) || /^\s|\s$/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
     return s;
   }
@@ -316,8 +329,12 @@
   function isAuthError(code) { return code === 'BAD_PIN' || code === 'BAD_AUTH' || code === 'BAD_LOGIN'; }
 
   // ---------- API ----------
-  async function callApi(username, token, action, payload) {
-    var body = Object.assign({ action: action, authUser: username, pin: token }, payload || {});
+  // usePin = true ใช้เฉพาะตอนเข้าสู่ระบบ (ส่งรหัสผ่านครั้งเดียว) และตอนยืนยันก่อนลบ
+  // ปกติทุกคำขอใช้ sessionToken ซึ่งหมดอายุได้และไม่ใช่รหัสผ่านจริง
+  async function callApi(username, token, action, payload, usePin) {
+    var body = Object.assign({ action: action }, payload || {});
+    if (usePin) { body.authUser = username; body.pin = token; }
+    else { body.sessionToken = token; }
     var res;
     try {
       res = await fetch(API_URL, {
@@ -340,7 +357,7 @@
   }
   async function api(action, payload) {
     try {
-      return await callApi(state.username, state.secret, action, payload);
+      return await callApi('', state.secret, action, payload, false);
     } catch (e) {
       if (isAuthError(e.code)) logout(e.code === 'BAD_LOGIN' ? (e.message || 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่') : 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
       throw e;
@@ -404,6 +421,9 @@
     setTimeout(function () { try { (u && !u.value ? u : p).focus(); } catch (e) {} }, 60);
   }
   function logout(msg) {
+    if (state.secret) {
+      try { callApi('', state.secret, 'logout', {}, false).catch(function () {}); } catch (e) {}
+    }
     state.secret = '';
     state.username = '';
     state.me = null;
@@ -421,10 +441,11 @@
     var btn = $('#loginBtn');
     btn.disabled = true; btn.textContent = 'กำลังตรวจสอบ...';
     try {
-      var data = await callApi(username, password, 'bootstrap', {});
-      state.username = String(username || '').trim().toLowerCase();
-      state.secret = password;
-      sessionStorage.setItem('rrj_secret', password);
+      var data = await callApi(username, password, 'bootstrap', {}, true);
+      if (!data.sessionToken) throw new Error('ไม่สามารถสร้างเซสชันเข้าสู่ระบบได้ กรุณาลองใหม่');
+      state.username = String((data.me && data.me.username) || username || '').trim().toLowerCase();
+      state.secret = data.sessionToken;
+      sessionStorage.setItem('rrj_secret', state.secret);
       sessionStorage.setItem('rrj_user', state.username);
       applyBootstrap(data);
       $('#loginScreen').classList.add('hidden');
@@ -434,6 +455,16 @@
     } finally {
       btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ';
     }
+  }
+  async function resumeSession() {
+    var data = await callApi('', state.secret, 'bootstrap', {}, false);
+    state.username = String((data.me && data.me.username) || state.username || '').trim().toLowerCase();
+    sessionStorage.setItem('rrj_user', state.username);
+    applyBootstrap(data);
+    $('#loginScreen').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    initAfterLogin();
+    return true;
   }
 
   function applyBootstrap(d) {
@@ -619,7 +650,7 @@
     // tabs
     var tabsHtml = '<button class="year-tab' + (state.dashYear === 'all' ? ' active' : '') + '" data-dash-year="all">ทั้งหมด</button>';
     years.forEach(function (y) {
-      tabsHtml += '<button class="year-tab' + (state.dashYear === y ? ' active' : '') + '" data-dash-year="' + y + '">ปี ' + (Number(y) + 543) + '</button>';
+      tabsHtml += '<button class="year-tab' + (state.dashYear === y ? ' active' : '') + '" data-dash-year="' + esc(y) + '">ปี ' + (Number(y) + 543) + '</button>';
     });
     $('#dashYearTabs').innerHTML = tabsHtml;
 
@@ -2202,10 +2233,10 @@
     if (params.get('demo') === '1') {
       // ไม่มีข้อมูลตัวอย่างในหน้านี้ ใช้เฉพาะการโหลดจริงเท่านั้น
     }
-    if (!state.secret || !state.username) { showLogin(''); return; }
+    if (!state.secret) { showLogin(''); return; }
     try {
       showLoading(true, 'กำลังตรวจสอบสิทธิ์...');
-      await loginWithPassword(state.username, state.secret);
+      await resumeSession();
       showLoading(false);
     } catch (e) {
       showLoading(false);
